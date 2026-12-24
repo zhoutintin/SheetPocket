@@ -1,18 +1,48 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import { VcsService } from '../src/main/vcs/VcsService'
 
 const run = promisify(execFile)
 const root = resolve(import.meta.dirname, '..')
-const resourcesDir = join(root, 'resources', 'vcs')
-const gitExe = join(resourcesDir, 'git', 'cmd', 'git.exe')
-const svnExe = join(resourcesDir, 'svn', 'bin', 'svn.exe')
-const svnAdminExe = join(resourcesDir, 'svn', 'bin', 'svnadmin.exe')
+
+function findTool(exeName: string, extras: Array<string | undefined>): string | null {
+  const pathDirs = (process.env.PATH ?? process.env.Path ?? '').split(delimiter)
+  const candidates = [...extras, ...pathDirs.map((directory) => join(directory, exeName))]
+  return candidates.find((candidate) => candidate && existsSync(candidate)) ?? null
+}
+
+const gitExe =
+  findTool('git.exe', [
+    process.env.SHEETPOCKET_GIT_PATH,
+    'C:\\Program Files\\Git\\cmd\\git.exe',
+    join(root, 'resources', 'vcs', 'git', 'cmd', 'git.exe')
+  ]) ?? 'git.exe'
+const svnExe = findTool('svn.exe', [
+  process.env.SHEETPOCKET_SVN_PATH,
+  'C:\\Program Files\\TortoiseSVN\\bin\\svn.exe',
+  'C:\\Program Files\\SlikSvn\\bin\\svn.exe',
+  join(root, 'resources', 'vcs', 'svn', 'bin', 'svn.exe')
+])
+const svnAdminExe = findTool('svnadmin.exe', [
+  svnExe ? join(svnExe, '..', 'svnadmin.exe') : undefined,
+  join(root, 'resources', 'vcs', 'svn', 'bin', 'svnadmin.exe')
+])
+const svnAvailable = Boolean(svnExe && svnAdminExe)
+
+function createService(): VcsService {
+  return new VcsService({
+    env: {
+      SHEETPOCKET_GIT_PATH: gitExe,
+      ...(svnExe ? { SHEETPOCKET_SVN_PATH: svnExe } : {})
+    }
+  })
+}
 
 const tempRoots: string[] = []
 
@@ -42,7 +72,7 @@ async function git(cwd: string, args: string[]): Promise<string> {
 
 async function svn(args: string[]): Promise<string> {
   const result = await run(
-    svnExe,
+    svnExe!,
     ['--non-interactive', ...args],
     {
       env: { ...process.env, LC_ALL: 'C' },
@@ -77,7 +107,7 @@ async function createGitFixture(): Promise<{
   await git(directory, ['clone', bare, work])
   await git(work, ['config', 'user.name', 'SheetPocket Test'])
   await git(work, ['config', 'user.email', 'test@sheetpocket.local'])
-  const service = new VcsService({ resourcesDir })
+  const service = createService()
   return { directory, bare, seed, work, service }
 }
 
@@ -99,14 +129,14 @@ async function createSvnFixture(): Promise<{
   const repo = join(directory, 'repo')
   const seed = join(directory, 'seed')
   const work = join(directory, 'work')
-  await run(svnAdminExe, ['create', repo], { windowsHide: true })
+  await run(svnAdminExe!, ['create', repo], { windowsHide: true })
   const url = pathToFileURL(repo).href
   await svn(['checkout', url, seed])
   await writeFile(join(seed, 'sheet.txt'), 'first\nsecond\nthird\n')
   await svn(['add', join(seed, 'sheet.txt')])
   await svn(['commit', '-m', 'seed', seed])
   await svn(['checkout', url, work])
-  const service = new VcsService({ resourcesDir })
+  const service = createService()
   return { directory, url, seed, work, service }
 }
 
@@ -127,11 +157,11 @@ afterAll(async () => {
 })
 
 describe('VcsService / Git', () => {
-  it('detects bundled runtimes and a ready Git working tree', async () => {
+  it('detects installed runtimes and a ready Git working tree', async () => {
     const { work, service } = await createGitFixture()
     const detection = await service.detect(work)
     expect(detection.runtimes.git.available).toBe(true)
-    expect(detection.runtimes.svn.available).toBe(true)
+    expect(detection.runtimes.svn.available).toBe(svnAvailable)
     const target = detection.targets.find((candidate) => candidate.kind === 'git')
     expect(target?.state).toBe('ready')
     expect(target?.branch).toBe('main')
@@ -285,7 +315,7 @@ describe('VcsService / Git', () => {
   })
 })
 
-describe('VcsService / SVN', () => {
+describe.skipIf(!svnAvailable)('VcsService / SVN', () => {
   it('updates a working copy, reports up-to-date, and detects scope', async () => {
     const { url, seed, work, service } = await createSvnFixture()
     const detection = await service.detect(work)

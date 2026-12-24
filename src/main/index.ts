@@ -232,7 +232,6 @@ if (!gotSingleInstanceLock) {
       parseWorkerPath: workerPath('excel-parse.worker.js'),
       searchWorkerPath: workerPath('search.worker.js'),
       previewWorkerPath: workerPath('excel-preview.worker.js'),
-      vcsResourcesDir: resourcePath('vcs'),
       appVersion: app.getVersion(),
       platform: process.platform,
       userDataPath,

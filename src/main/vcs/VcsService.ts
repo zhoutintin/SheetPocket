@@ -18,7 +18,6 @@ const FETCH_TIMEOUT_MS = 10 * 60_000
 const UPDATE_TIMEOUT_MS = 10 * 60_000
 
 export interface VcsServiceOptions {
-  resourcesDir: string
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
 }
@@ -169,7 +168,7 @@ export class VcsService {
   private readonly runtimeJobs = new Map<VcsKind, Promise<RuntimeDetails>>()
   private activeUpdate = false
 
-  constructor(private readonly options: VcsServiceOptions) {
+  constructor(private readonly options: VcsServiceOptions = {}) {
     this.env = { ...process.env, ...(options.env ?? {}) }
     this.platform = options.platform ?? process.platform
   }
@@ -222,25 +221,19 @@ export class VcsService {
     if (kind === 'git') {
       if (this.platform === 'win32') {
         candidates.push(
-          join(this.options.resourcesDir, 'git', 'cmd', 'git.exe'),
           'C:\\Program Files\\Git\\cmd\\git.exe',
           'C:\\Program Files\\Git\\bin\\git.exe',
           this.env.LOCALAPPDATA
             ? join(this.env.LOCALAPPDATA, 'Programs', 'Git', 'cmd', 'git.exe')
             : ''
         )
-      } else {
-        candidates.push(join(this.options.resourcesDir, 'git', 'cmd', 'git'))
       }
     } else if (this.platform === 'win32') {
       candidates.push(
-        join(this.options.resourcesDir, 'svn', 'bin', 'svn.exe'),
         'C:\\Program Files\\TortoiseSVN\\bin\\svn.exe',
         'C:\\Program Files\\SlikSvn\\bin\\svn.exe',
         'C:\\Program Files\\VisualSVN Server\\bin\\svn.exe'
       )
-    } else {
-      candidates.push(join(this.options.resourcesDir, 'svn', 'bin', 'svn'))
     }
 
     const pathValue = this.env.PATH ?? this.env.Path ?? ''
@@ -434,7 +427,7 @@ export class VcsService {
             'git',
             root,
             root,
-            'No Git updater is available on this computer. Please reinstall SheetPocket.'
+            'Git is not installed on this computer. Install Git, then try Update again.'
           )
         )
       }
@@ -505,7 +498,7 @@ export class VcsService {
             'svn',
             root,
             root,
-            'No SVN updater is available on this computer. Please reinstall SheetPocket.'
+            'SVN is not installed on this computer. Install SVN, then try Update again.'
           )
         )
       }
@@ -674,7 +667,7 @@ export class VcsService {
       if (!runtime.executable) {
         return this.withTarget(empty, target, {
           code: 'blocked',
-          message: `The ${context.kind === 'git' ? 'Git' : 'SVN'} updater is missing. Please reinstall SheetPocket.`
+          message: `${context.kind === 'git' ? 'Git' : 'SVN'} is not installed on this computer. Install it, then try Update again.`
         })
       }
 
@@ -918,7 +911,7 @@ export class VcsService {
       if (update.error) {
         return apply({
           code: 'failed',
-          message: 'The SVN updater could not start. Please reinstall SheetPocket.',
+          message: 'The SVN updater could not start. Check that SVN is installed, then try again.',
           detail: update.error
         })
       }

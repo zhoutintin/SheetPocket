@@ -1,6 +1,6 @@
 # SheetPocket
 
-SheetPocket is a local Excel workspace for Windows. Open a folder to browse every workbook and sheet, search cell content across files, and update a Git or SVN copy. Everything stays on this computer, and original files are never modified.
+SheetPocket is a local Excel workspace for Windows. Open a folder to browse every workbook and sheet, search cell content across files, and update a Git or SVN copy. Everything stays on this computer, and original files are never modified. Git and SVN updates use the tools already installed on the computer.
 
 ![Welcome](docs/screenshots/welcome.png)
 

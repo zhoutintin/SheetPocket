@@ -2,13 +2,29 @@ import { expect, test } from '@playwright/test'
 import { execFile } from 'node:child_process'
 import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
 import { chooseFolder, launchPocket, projectRoot, waitForIndex } from './helpers'
 
 const run = promisify(execFile)
 const XLSX = require('xlsx') as typeof import('xlsx')
-const gitExe = join(projectRoot, 'resources', 'vcs', 'git', 'cmd', 'git.exe')
+
+function findGit(): string {
+  const extras = [
+    process.env.SHEETPOCKET_GIT_PATH,
+    'C:\\Program Files\\Git\\cmd\\git.exe',
+    join(projectRoot, 'resources', 'vcs', 'git', 'cmd', 'git.exe')
+  ]
+  const pathDirs = (process.env.PATH ?? process.env.Path ?? '').split(delimiter)
+  const found = [...extras, ...pathDirs.map((directory) => join(directory, 'git.exe'))].find(
+    (candidate) => candidate && existsSync(candidate)
+  )
+  if (!found) throw new Error('Git is required for the update e2e test.')
+  return found
+}
+
+const gitExe = findGit()
 
 async function git(cwd: string, args: string[]): Promise<string> {
   const result = await run(

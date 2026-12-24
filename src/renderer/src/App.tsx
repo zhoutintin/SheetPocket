@@ -479,7 +479,7 @@ export default function App(): React.JSX.Element {
             'SheetPocket can update an existing Git clone or SVN working copy. Prepare the workspace with the original client, then come back and click Update.',
           detail: detected.runtimes.git.available
             ? null
-            : 'The bundled Git updater failed to start.',
+            : 'Git is not installed on this computer.',
           tone: 'info'
         })
       }

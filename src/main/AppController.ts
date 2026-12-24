@@ -21,7 +21,6 @@ export interface ControllerOptions {
   parseWorkerPath: string
   searchWorkerPath: string
   previewWorkerPath: string
-  vcsResourcesDir: string
   appVersion: string
   platform: string
   userDataPath: string
@@ -47,7 +46,7 @@ export class AppController {
   private closed = false
 
   constructor(private readonly options: ControllerOptions) {
-    this.vcs = new VcsService({ resourcesDir: options.vcsResourcesDir })
+    this.vcs = new VcsService()
     this.workspace = new WorkspaceService({
       cache: options.cache,
       nativePath: options.nativePath,

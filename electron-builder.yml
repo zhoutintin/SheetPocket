@@ -1,16 +1,18 @@
 appId: com.sheetpocket.desktop
 productName: SheetPocket
 copyright: Copyright © 2026 SheetPocket
-asar: false
+asar: true
+electronLanguages:
+  - en-US
+  - zh-CN
 directories:
   output: release-final
   buildResources: build
 files:
   - out/**/*
   - package.json
+  - "!node_modules/**/*"
 extraResources:
-  - from: resources/vcs
-    to: vcs
   - from: resources/native
     to: native
   - from: resources/icon.png
