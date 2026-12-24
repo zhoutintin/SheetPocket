@@ -97,12 +97,12 @@ export class AppController {
 
   async chooseWorkspace(): Promise<WorkspaceSnapshot | null> {
     if (this.activeUpdate) {
-      throw new ServiceError('VCS_BUSY', '请等待更新完成后再切换文件夹。')
+      throw new ServiceError('VCS_BUSY', 'Wait for the update to finish before switching folders.')
     }
     const window = this.options.getWindow()
     const result = await dialog.showOpenDialog(window ?? undefined!, {
-      title: '选择 Excel 文件夹',
-      buttonLabel: '打开文件夹',
+      title: 'Choose an Excel folder',
+      buttonLabel: 'Open folder',
       properties: ['openDirectory', 'dontAddToRecent']
     })
     if (result.canceled || result.filePaths.length === 0) return null
@@ -133,7 +133,7 @@ export class AppController {
       ok: false,
       code: 'busy',
       kind,
-      message: '已经有一个更新正在进行，请等它结束。',
+      message: 'An update is already running. Please wait for it to finish.',
       detail: null,
       repoRoot: null,
       branch: null,
@@ -152,7 +152,7 @@ export class AppController {
       return {
         ...this.busyResult(kind),
         code: 'blocked',
-        message: '请先选择一个文件夹。'
+        message: 'Choose a folder first.'
       }
     }
     const runId = randomUUID()
@@ -185,7 +185,7 @@ export class AppController {
           runId,
           kind,
           phase: 'refreshing',
-          message: '表格列表正在刷新…'
+          message: 'Refreshing the workbook list…'
         })
         try {
           await this.workspace.refresh()

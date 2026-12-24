@@ -34,14 +34,14 @@ function toAppError(error: unknown): AppError {
   if (error instanceof z.ZodError) {
     return {
       code: 'BAD_REQUEST',
-      message: '请求参数无效。',
+      message: 'The request was invalid.',
       detail: error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('\n')
     }
   }
   console.error('[ipc] unexpected error:', error)
   return {
     code: 'INTERNAL_ERROR',
-    message: '出现了一个意外错误，请重试。',
+    message: 'Something unexpected happened. Please try again.',
     detail: error instanceof Error ? error.message : String(error)
   }
 }

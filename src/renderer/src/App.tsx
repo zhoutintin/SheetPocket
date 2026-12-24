@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FolderOpen, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react'
 import type {
-  AppInfo,
   SearchHit,
   VcsDetection,
   VcsKind,
@@ -58,7 +57,6 @@ export default function App(): React.JSX.Element {
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
 
   const searchInputRef = useRef<HTMLInputElement>(null)
   const lastRootRef = useRef<string | null>(null)
@@ -115,21 +113,19 @@ export default function App(): React.JSX.Element {
           setSnapshot((previous) => preferSnapshot(previous, restored.data))
         } else {
           setNotice({
-            title: '无法打开上次的工作区',
+            title: 'Could not reopen the last workspace',
             message: restored.error.message,
             detail: restored.error.detail,
             tone: 'warning'
           })
         }
         setBooted(true)
-        const info = await api.app.info()
-        if (active && info.ok) setAppInfo(info.data)
       } catch (error) {
         if (!active) return
         setBooted(true)
         setNotice({
-          title: '无法打开上次的工作区',
-          message: '应用启动时遇到了一个问题，请重新选择文件夹。',
+          title: 'Could not reopen the last workspace',
+          message: 'Something went wrong while starting. Please choose a folder again.',
           detail: error instanceof Error ? error.message : String(error),
           tone: 'warning'
         })
@@ -271,7 +267,7 @@ export default function App(): React.JSX.Element {
                   loadingMore: false,
                   error: {
                     code: 'SEARCH_FAILED',
-                    message: '搜索暂时不可用，请稍后再试。',
+                    message: 'Search is unavailable. Please try again.',
                     detail: reason instanceof Error ? reason.message : String(reason)
                   }
                 }
@@ -375,7 +371,7 @@ export default function App(): React.JSX.Element {
       const result = await api.workspace.refresh()
       if (!result.ok) showToast(result.error.message, 'error')
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '刷新没有完成。', 'error')
+      showToast(error instanceof Error ? error.message : 'Refresh did not finish.', 'error')
     } finally {
       setRefreshing(false)
     }
@@ -406,7 +402,7 @@ export default function App(): React.JSX.Element {
 
   function handleOpenHit(hit: SearchHit): void {
     if (!snapshot?.workbooks.some((workbook) => workbook.id === hit.workbookId)) {
-      showToast('这条结果已经过期，请再搜一次。', 'info')
+      showToast('This result is out of date. Please search again.', 'info')
       setSearchNonce((value) => value + 1)
       return
     }
@@ -427,10 +423,10 @@ export default function App(): React.JSX.Element {
     const failed = snapshot.workbooks.filter((workbook) => workbook.state === 'error')
     const lines = [
       ...snapshot.issues.map((issue) =>
-        issue.path ? `${issue.message}（${issue.path}）` : issue.message
+        issue.path ? `${issue.message} (${issue.path})` : issue.message
       ),
       ...failed.map(
-        (workbook) => `${workbook.name}：${workbook.error?.message ?? '无法读取'}`
+        (workbook) => `${workbook.name}: ${workbook.error?.message ?? 'Unreadable'}`
       )
     ]
     const technical = [
@@ -438,8 +434,8 @@ export default function App(): React.JSX.Element {
       ...failed.map((workbook) => workbook.error?.detail).filter(Boolean)
     ].join('\n\n')
     setNotice({
-      title: '文件夹阅读提示',
-      message: `有 ${formatNumber(lines.length)} 项内容被跳过或暂时无法读取，其它表格不受影响。`,
+      title: 'Folder notices',
+      message: `${formatNumber(lines.length)} item${lines.length === 1 ? '' : 's'} were skipped or could not be read. Other workbooks are unaffected.`,
       lines: lines.slice(0, 20),
       detail: technical || null,
       tone: 'warning'
@@ -451,7 +447,7 @@ export default function App(): React.JSX.Element {
     const result = await api.vcs.detect()
     if (!result.ok) {
       setNotice({
-        title: '暂时无法检测版本库',
+        title: 'Could not detect version control',
         message: result.error.message,
         detail: result.error.detail,
         tone: 'warning'
@@ -470,20 +466,20 @@ export default function App(): React.JSX.Element {
     if (targets.length === 0) {
       if (detected.problems.length > 0) {
         setNotice({
-          title: '暂时无法更新',
-          message: '检测版本库时遇到了问题。',
+          title: 'Update unavailable',
+          message: 'Something went wrong while detecting version control.',
           lines: detected.problems.map((problem) => problem.message),
           detail: detected.problems.map((problem) => problem.detail).filter(Boolean).join('\n\n'),
           tone: 'warning'
         })
       } else {
         setNotice({
-          title: '这个文件夹还没有连接版本库',
+          title: 'This folder is not a version-controlled workspace',
           message:
-            'SheetPocket 可以更新已经 clone 好的 Git 仓库，或者已经 checkout 好的 SVN 工作副本。请先用原客户端准备好工作区，再回来点“更新”。',
+            'SheetPocket can update an existing Git clone or SVN working copy. Prepare the workspace with the original client, then come back and click Update.',
           detail: detected.runtimes.git.available
             ? null
-            : '内置 Git 更新组件未成功启动。',
+            : 'The bundled Git updater failed to start.',
           tone: 'info'
         })
       }
@@ -500,8 +496,8 @@ export default function App(): React.JSX.Element {
     if (target.state === 'blocked') {
       setVcsDialog(null)
       setNotice({
-        title: '现在还不能更新',
-        message: target.blockedReason ?? '更新条件不满足。',
+        title: 'Update is not available yet',
+        message: target.blockedReason ?? 'The update conditions are not met.',
         detail: target.blockedDetail,
         tone: 'warning'
       })
@@ -515,7 +511,7 @@ export default function App(): React.JSX.Element {
     setVcsDialog({
       type: 'running',
       kind,
-      logs: [{ phase: 'preflight', message: '正在确认工作区和版本库…' }],
+      logs: [{ phase: 'preflight', message: 'Checking the workspace and repository…' }],
       cancellable: true,
       cancelling: false
     })
@@ -525,7 +521,7 @@ export default function App(): React.JSX.Element {
       if (!response.ok) {
         setVcsDialog(null)
         setNotice({
-          title: '更新无法开始',
+          title: 'Update could not start',
           message: response.error.message,
           detail: response.error.detail,
           tone: 'warning'
@@ -536,8 +532,8 @@ export default function App(): React.JSX.Element {
     } catch (error) {
       setVcsDialog(null)
       setNotice({
-        title: '更新无法开始',
-        message: '调用更新服务时遇到了问题，请稍后再试。',
+        title: 'Update could not start',
+        message: 'The update service failed. Please try again.',
         detail: error instanceof Error ? error.message : String(error),
         tone: 'warning'
       })
@@ -572,7 +568,7 @@ export default function App(): React.JSX.Element {
           ? { ...previous, cancelling: false, cancellable: false }
           : previous
       )
-      showToast('更新已经进入写入阶段，不能中途停止，请稍候。', 'info')
+      showToast('The update is already writing files and cannot be stopped.', 'info')
     }
   }
 
@@ -599,19 +595,19 @@ export default function App(): React.JSX.Element {
           <BrandMark size={58} />
           <span className="boot-status">
             <LoaderCircle size={17} className="spin" aria-hidden="true" />
-            正在准备你的表格…
+            Preparing your spreadsheets…
           </span>
         </main>
       ) : !snapshot || snapshot.status === 'empty' ? (
-        <Welcome onChoose={() => void handleChoose()} version={appInfo?.version ?? null} />
+        <Welcome onChoose={() => void handleChoose()} />
       ) : snapshot.status === 'scanning' ? (
         <main className="state-screen" aria-busy="true">
           <div className="state-card">
             <span className="empty-icon empty-icon-large">
               <LoaderCircle size={26} className="spin" aria-hidden="true" />
             </span>
-            <h1>正在整理 {snapshot.name || '文件夹'}…</h1>
-            <p>正在递归查找所有 Excel 工作簿和子表。</p>
+            <h1>Scanning {snapshot.name || 'folder'}…</h1>
+            <p>Looking through every Excel workbook and sheet.</p>
             <div className="dialog-path state-path">
               <span title={snapshot.root}>{snapshot.root}</span>
             </div>
@@ -623,8 +619,8 @@ export default function App(): React.JSX.Element {
             <span className="empty-icon empty-icon-large empty-icon-warning">
               <TriangleAlert size={27} aria-hidden="true" />
             </span>
-            <h1>文件夹暂时打不开</h1>
-            <p>{snapshot.fatalError?.message ?? '无法访问这个文件夹。'}</p>
+            <h1>This folder could not be opened</h1>
+            <p>{snapshot.fatalError?.message ?? 'This folder is not accessible.'}</p>
             <div className="dialog-path state-path">
               <span title={snapshot.root}>{snapshot.root}</span>
             </div>
@@ -635,7 +631,7 @@ export default function App(): React.JSX.Element {
                 onClick={() => void handleChoose()}
               >
                 <FolderOpen size={15} aria-hidden="true" />
-                选择其他文件夹
+                Choose another folder
               </button>
               <button
                 type="button"
@@ -648,7 +644,7 @@ export default function App(): React.JSX.Element {
                   className={refreshing ? 'spin' : undefined}
                   aria-hidden="true"
                 />
-                再试一次
+                Try again
               </button>
             </div>
           </div>

@@ -66,7 +66,7 @@ describe('Sidebar search results', () => {
       />
     )
 
-    expect(screen.getByText('找到 9 处匹配')).toBeInTheDocument()
+    expect(screen.getByText('9 matches')).toBeInTheDocument()
     expect(screen.getByText('季度经营.xlsx')).toBeInTheDocument()
     expect(screen.getByText('C3')).toBeInTheDocument()
     expect(screen.getByText('蓝鲸', { selector: 'mark' })).toBeInTheDocument()
@@ -99,7 +99,7 @@ describe('Sidebar search results', () => {
         onShowIssues={() => undefined}
       />
     )
-    expect(screen.getByText('没有找到“不存在的词”')).toBeInTheDocument()
-    expect(screen.getByText(/试试更短的关键词/)).toBeInTheDocument()
+    expect(screen.getByText('No results for “不存在的词”')).toBeInTheDocument()
+    expect(screen.getByText(/Try a shorter keyword/)).toBeInTheDocument()
   })
 })

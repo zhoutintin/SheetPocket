@@ -60,7 +60,7 @@ function describeFsError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-const directoryCollator = new Intl.Collator('zh-CN', {
+const directoryCollator = new Intl.Collator('en', {
   numeric: true,
   sensitivity: 'base'
 })
@@ -87,18 +87,18 @@ export async function scanWorkspace(inputRoot: string): Promise<ScanResult> {
     if (code === 'ENOENT') {
       throw new WorkspaceAccessError(
         'WORKSPACE_NOT_FOUND',
-        '找不到这个文件夹，它可能已被移动或删除。',
+        'This folder could not be found. It may have been moved or deleted.',
         describeFsError(error)
       )
     }
     throw new WorkspaceAccessError(
       'WORKSPACE_UNREADABLE',
-      '无法访问这个文件夹，请检查权限或磁盘连接。',
+      'This folder could not be accessed. Check permissions or the disk connection.',
       describeFsError(error)
     )
   }
   if (!rootInfo.isDirectory()) {
-    throw new WorkspaceAccessError('WORKSPACE_NOT_DIRECTORY', '选择的路径不是文件夹。')
+    throw new WorkspaceAccessError('WORKSPACE_NOT_DIRECTORY', 'The selected path is not a folder.')
   }
 
   const files: ScannedFile[] = []
@@ -115,14 +115,14 @@ export async function scanWorkspace(inputRoot: string): Promise<ScanResult> {
       if (current.rel === '') {
         throw new WorkspaceAccessError(
           'WORKSPACE_UNREADABLE',
-          '无法读取这个文件夹，请检查权限。',
+          'This folder could not be read. Check permissions.',
           describeFsError(error)
         )
       }
       skippedDirectories += 1
       issues.push({
         code: 'directory-unreadable',
-        message: '有一个子目录无法读取，已跳过。',
+        message: 'A subfolder could not be read and was skipped.',
         detail: describeFsError(error),
         path: current.rel
       })
@@ -162,7 +162,7 @@ export async function scanWorkspace(inputRoot: string): Promise<ScanResult> {
       } catch (error) {
         issues.push({
           code: 'file-stat-failed',
-          message: '有一个 Excel 文件无法读取文件信息，已跳过。',
+          message: 'An Excel file could not be inspected and was skipped.',
           detail: describeFsError(error),
           path: toPortableRelative(root, absolutePath)
         })

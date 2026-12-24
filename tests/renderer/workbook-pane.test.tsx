@@ -89,13 +89,13 @@ describe('WorkbookPane overview', () => {
     )
 
     expect(screen.getByRole('heading', { name: '季度经营.xlsx' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '子表' })).toBeInTheDocument()
-    expect(screen.getByText('隐藏')).toBeInTheDocument()
-    expect(screen.getByText('深度隐藏')).toBeInTheDocument()
-    expect(screen.getByText('空子表')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /打开子表/ })).toHaveLength(4)
+    expect(screen.getByRole('heading', { name: 'Sheets' })).toBeInTheDocument()
+    expect(screen.getByText('Hidden')).toBeInTheDocument()
+    expect(screen.getByText('Very hidden')).toBeInTheDocument()
+    expect(screen.getByText('Empty sheet')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /Open sheet/ })).toHaveLength(4)
 
-    await user.click(screen.getByRole('button', { name: '打开子表 隐藏明细' }))
+    await user.click(screen.getByRole('button', { name: 'Open sheet 隐藏明细' }))
     expect(onOpenSheet).toHaveBeenCalledWith(1)
     await user.click(screen.getByRole('tab', { name: /内部数据/ }))
     expect(onOpenSheet).toHaveBeenCalledWith(2)
@@ -110,7 +110,7 @@ describe('WorkbookPane overview', () => {
           sheets: [],
           error: {
             code: 'workbook-unreadable',
-            message: '无法读取这个工作簿，它可能已损坏或格式不受支持。',
+            message: 'This workbook could not be read. It may be damaged or use an unsupported format.',
             detail: 'XLSX parse error: bad zip'
           }
         }}
@@ -124,8 +124,8 @@ describe('WorkbookPane overview', () => {
         refreshing={false}
       />
     )
-    expect(screen.getByRole('alert')).toHaveTextContent('无法读取这个工作簿')
-    expect(screen.getByText('技术详情')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('This workbook could not be read')
+    expect(screen.getByText('Technical details')).toBeInTheDocument()
     expect(screen.getByText('XLSX parse error: bad zip')).toBeInTheDocument()
   })
 })
@@ -183,7 +183,7 @@ describe('SheetView', () => {
     expect(await screen.findByText('蓝鲸计划')).toBeInTheDocument()
     expect(screen.getByText('120')).toBeInTheDocument()
     expect(screen.getByText('ƒ')).toBeInTheDocument()
-    expect(screen.getByText('共 4 行 × 3 列')).toBeInTheDocument()
-    expect(screen.getByRole('table', { name: '销售概览 单元格预览' })).toBeInTheDocument()
+    expect(screen.getByText('4 rows × 3 columns')).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: '销售概览 cell preview' })).toBeInTheDocument()
   })
 })

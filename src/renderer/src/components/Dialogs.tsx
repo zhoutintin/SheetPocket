@@ -44,8 +44,8 @@ function DialogHeader({
         <button
           type="button"
           className="dialog-close"
-          aria-label="关闭对话框"
-          title="关闭"
+          aria-label="Close dialog"
+          title="Close"
           onClick={onClose}
         >
           <X size={18} aria-hidden="true" />
@@ -63,7 +63,7 @@ function detailBlock(detail?: string | null): React.JSX.Element | null {
   if (!detail || !detail.trim()) return null
   return (
     <details className="tech-details dialog-details">
-      <summary>技术详情</summary>
+      <summary>Technical details</summary>
       <pre>{detail}</pre>
     </details>
   )
@@ -78,7 +78,7 @@ function kindIcon(kind: VcsKind, size = 16): React.JSX.Element {
 }
 
 function kindName(kind: VcsKind): string {
-  return kind === 'git' ? 'Git 仓库' : 'SVN 工作副本'
+  return kind === 'git' ? 'Git repository' : 'SVN working copy'
 }
 
 function resultPresentation(result: VcsUpdateResult): {
@@ -88,41 +88,41 @@ function resultPresentation(result: VcsUpdateResult): {
 } {
   if (result.code === 'conflict') {
     return {
-      title: '更新完成，但有冲突',
+      title: 'Updated with conflicts',
       icon: <TriangleAlert size={20} aria-hidden="true" />,
       tone: 'warning'
     }
   }
   if (result.code === 'diverged') {
     return {
-      title: '本地与远程已经分叉',
+      title: 'Local and remote have diverged',
       icon: <TriangleAlert size={20} aria-hidden="true" />,
       tone: 'warning'
     }
   }
   if (result.code === 'blocked') {
     return {
-      title: '更新已暂停',
+      title: 'Update paused',
       icon: <TriangleAlert size={20} aria-hidden="true" />,
       tone: 'warning'
     }
   }
   if (result.code === 'cancelled') {
     return {
-      title: '更新已取消',
+      title: 'Update cancelled',
       icon: <CircleX size={20} aria-hidden="true" />,
       tone: 'neutral'
     }
   }
   if (result.code === 'busy') {
     return {
-      title: '已有更新在进行',
+      title: 'An update is already running',
       icon: <Info size={20} aria-hidden="true" />,
       tone: 'neutral'
     }
   }
   return {
-    title: '更新没有完成',
+    title: 'Update did not finish',
     icon: <CircleX size={20} aria-hidden="true" />,
     tone: 'danger'
   }
@@ -148,12 +148,12 @@ export function VcsDialogs({
       <Modal labelledBy="vcs-title" onClose={onClose}>
         <DialogHeader
           titleId="vcs-title"
-          title="选择要更新的版本库"
+          title="Choose what to update"
           onClose={onClose}
           icon={<FolderTree size={19} aria-hidden="true" />}
         />
         <p className="dialog-lead">
-          这个文件夹同时包含 Git 和 SVN 的信息。请选择这次要更新的一种。
+          This folder contains both Git and SVN metadata. Choose one to update.
         </p>
         <div className="vcs-choice-list">
           {state.targets.map((target) => (
@@ -165,12 +165,12 @@ export function VcsDialogs({
             >
               <span className="vcs-choice-icon">{kindIcon(target.kind, 18)}</span>
               <span className="vcs-choice-text">
-                <strong>{target.kind === 'git' ? 'Git 工作区' : 'SVN 工作副本'}</strong>
+                <strong>{target.kind === 'git' ? 'Git workspace' : 'SVN working copy'}</strong>
                 <span>
                   {target.state === 'blocked'
-                    ? target.blockedReason ?? '暂时不可用'
+                    ? target.blockedReason ?? 'Unavailable'
                     : target.kind === 'git'
-                      ? `${target.branch ?? '当前分支'} → ${target.upstream ?? '未设置上游'}`
+                      ? `${target.branch ?? 'Current branch'} → ${target.upstream ?? 'No upstream'}`
                       : target.upstream ?? target.repoRoot}
                 </span>
               </span>
@@ -180,7 +180,7 @@ export function VcsDialogs({
         </div>
         <DialogActions>
           <button type="button" className="btn" onClick={onClose} autoFocus>
-            取消
+            Cancel
           </button>
         </DialogActions>
       </Modal>
@@ -193,7 +193,7 @@ export function VcsDialogs({
       <Modal labelledBy="vcs-title" onClose={onClose}>
         <DialogHeader
           titleId="vcs-title"
-          title="确认更新范围"
+          title="Confirm update scope"
           onClose={onClose}
           icon={<FolderTree size={19} aria-hidden="true" />}
         />
@@ -215,19 +215,19 @@ export function VcsDialogs({
         )}
         <p className="dialog-note">
           {kind === 'git'
-            ? 'Git 只会快进更新，不会强制重置或覆盖未提交的修改。'
-            : 'SVN 更新会把冲突文件保留下来并提示你处理。'}
+            ? 'Git will only fast-forward. It will not reset or overwrite uncommitted changes.'
+            : 'SVN will keep conflicted files and ask you to resolve them.'}
         </p>
         <DialogActions>
           <button type="button" className="btn" onClick={onClose} autoFocus>
-            取消
+            Cancel
           </button>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => onConfirmScope(kind)}
           >
-            更新整个{kind === 'git' ? '仓库' : '工作副本'}
+            Update entire {kind === 'git' ? 'repository' : 'working copy'}
           </button>
         </DialogActions>
       </Modal>
@@ -239,11 +239,11 @@ export function VcsDialogs({
       <Modal labelledBy="vcs-title" onClose={onClose} dismissible={false}>
         <DialogHeader
           titleId="vcs-title"
-          title={state.kind === 'git' ? '正在更新 Git 仓库' : '正在更新 SVN 工作副本'}
+          title={state.kind === 'git' ? 'Updating Git repository' : 'Updating SVN working copy'}
           icon={<LoaderCircle size={19} className="spin" aria-hidden="true" />}
           dismissible={false}
         />
-        <p className="dialog-lead">正在和远程版本库同步，请不要关闭窗口。</p>
+        <p className="dialog-lead">Syncing with the remote. Please keep this window open.</p>
         <ol className="update-steps" aria-live="polite">
           {state.logs.map((log, index) => (
             <li
@@ -264,7 +264,7 @@ export function VcsDialogs({
         <DialogActions>
           {state.cancellable ? (
             <>
-              <span className="dialog-caption">现在可以停止获取远程信息</span>
+              <span className="dialog-caption">You can still stop the remote fetch</span>
               <button
                 type="button"
                 className="btn btn-quiet-danger"
@@ -277,11 +277,11 @@ export function VcsDialogs({
                 ) : (
                   <Square size={12} aria-hidden="true" />
                 )}
-                {state.cancelling ? '正在停止…' : '停止更新'}
+                {state.cancelling ? 'Stopping…' : 'Stop update'}
               </button>
             </>
           ) : (
-            <span className="dialog-caption">更新正在进行，请稍候…</span>
+            <span className="dialog-caption">Update in progress. Please wait…</span>
           )}
         </DialogActions>
       </Modal>
@@ -305,7 +305,7 @@ export function VcsDialogs({
       <p className="dialog-lead">{state.result.message}</p>
       {state.result.conflicts.length > 0 && (
         <div className="conflict-list">
-          <strong>冲突文件</strong>
+          <strong>Conflicted files</strong>
           <ul>
             {state.result.conflicts.slice(0, 12).map((conflict) => (
               <li key={conflict} title={conflict}>
@@ -314,14 +314,16 @@ export function VcsDialogs({
             ))}
           </ul>
           {state.result.conflicts.length > 12 && (
-            <span>还有 {state.result.conflicts.length - 12} 个文件，详见技术详情。</span>
+            <span>
+              {state.result.conflicts.length - 12} more files. See technical details.
+            </span>
           )}
         </div>
       )}
       {detailBlock(state.result.detail)}
       <DialogActions>
         <button type="button" className="btn btn-primary" onClick={onClose} autoFocus>
-          知道了
+          Got it
         </button>
       </DialogActions>
     </Modal>
@@ -363,7 +365,7 @@ export function NoticeDialog({
       {detailBlock(notice.detail)}
       <DialogActions>
         <button type="button" className="btn btn-primary" onClick={onClose} autoFocus>
-          知道了
+          Got it
         </button>
       </DialogActions>
     </Modal>

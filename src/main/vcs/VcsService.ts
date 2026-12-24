@@ -42,7 +42,7 @@ function baseResult(kind: VcsKind): VcsUpdateResult {
     ok: false,
     code: 'failed',
     kind,
-    message: '更新没有完成。',
+    message: 'The update did not finish.',
     detail: null,
     repoRoot: null,
     branch: null,
@@ -114,7 +114,7 @@ function classifyGitFailure(stderr: string): { code: VcsUpdateCode; message: str
     return {
       code: 'blocked',
       message:
-        '远程仓库需要登录或当前凭据已失效。请先在系统 Git 客户端中完成一次登录，再回来重试；SheetPocket 不会收集或保存密码。'
+        'The remote repository requires sign-in, or the current credentials have expired. Sign in once with your Git client, then try again. SheetPocket never collects or stores passwords.'
     }
   }
   if (
@@ -122,15 +122,15 @@ function classifyGitFailure(stderr: string): { code: VcsUpdateCode; message: str
       lower
     )
   ) {
-    return { code: 'failed', message: '无法连接远程仓库，请检查网络或代理设置后重试。' }
+    return { code: 'failed', message: 'Could not reach the remote repository. Check the network or proxy settings and try again.' }
   }
   if (/index\.lock|another git process/.test(lower)) {
     return {
       code: 'blocked',
-      message: '另一个 Git 操作正在进行。请等它结束后再试一次。'
+      message: 'Another Git operation is running. Wait for it to finish and try again.'
     }
   }
-  return { code: 'failed', message: 'Git 更新没有完成。可以展开技术详情查看原因。' }
+  return { code: 'failed', message: 'The Git update did not finish. Open technical details for the reason.' }
 }
 
 function classifySvnFailure(stderr: string): { code: VcsUpdateCode; message: string } {
@@ -143,7 +143,7 @@ function classifySvnFailure(stderr: string): { code: VcsUpdateCode; message: str
     return {
       code: 'blocked',
       message:
-        '远程 SVN 仓库需要登录或当前凭据已失效。请先在原 SVN 客户端中完成一次登录，再回来重试；SheetPocket 不会收集或保存密码。'
+        'The remote SVN repository requires sign-in, or the current credentials have expired. Sign in once with your SVN client, then try again. SheetPocket never collects or stores passwords.'
     }
   }
   if (
@@ -151,15 +151,15 @@ function classifySvnFailure(stderr: string): { code: VcsUpdateCode; message: str
       lower
     )
   ) {
-    return { code: 'failed', message: '无法连接 SVN 服务器，请检查网络或代理设置后重试。' }
+    return { code: 'failed', message: 'Could not reach the SVN server. Check the network or proxy settings and try again.' }
   }
   if (/working copy locked|e155004|run 'svn cleanup'|run .*cleanup/.test(lower)) {
     return {
       code: 'blocked',
-      message: '这个 SVN 工作副本被锁定。请先在原 SVN 客户端中完成或清理未结束的操作，再回来重试。'
+      message: 'This SVN working copy is locked. Finish or clean up the unfinished operation in your SVN client, then try again.'
     }
   }
-  return { code: 'failed', message: 'SVN 更新没有完成。可以展开技术详情查看原因。' }
+  return { code: 'failed', message: 'The SVN update did not finish. Open technical details for the reason.' }
 }
 
 export class VcsService {
@@ -434,7 +434,7 @@ export class VcsService {
             'git',
             root,
             root,
-            '这台电脑上没有可用的 Git 更新组件。请重新安装 SheetPocket。'
+            'No Git updater is available on this computer. Please reinstall SheetPocket.'
           )
         )
       }
@@ -447,7 +447,7 @@ export class VcsService {
       if (await this.hasMarker(root, 'git')) {
         problems.push({
           kind: 'git',
-          message: '无法识别这个 Git 工作区。',
+          message: 'This Git workspace could not be recognized.',
           detail: cleanDetail(inside.stderr || inside.stdout)
         })
       }
@@ -458,7 +458,7 @@ export class VcsService {
     if (top.code !== 0 || !top.stdout.trim()) {
       problems.push({
         kind: 'git',
-        message: '无法确定 Git 仓库的位置。',
+        message: 'The Git repository location could not be determined.',
         detail: cleanDetail(top.stderr)
       })
       return { targets, problems }
@@ -471,11 +471,11 @@ export class VcsService {
     let blockedDetail: string | null = null
     if (!refs.branch) {
       state = 'blocked'
-      blockedReason = '当前处于分离 HEAD 状态，不知道应该更新哪个分支。请先在 Git 客户端切回一个分支。'
+      blockedReason = 'HEAD is detached, so there is no branch to update. Switch back to a branch in your Git client first.'
       blockedDetail = refs.branchDetail || null
     } else if (!refs.upstream) {
       state = 'blocked'
-      blockedReason = '当前分支还没有设置上游分支。请先在 Git 客户端为它设置上游（例如 origin/main）。'
+      blockedReason = 'This branch has no upstream. Set an upstream in your Git client first, for example origin/main.'
       blockedDetail = refs.upstreamDetail || null
     }
 
@@ -505,7 +505,7 @@ export class VcsService {
             'svn',
             root,
             root,
-            '这台电脑上没有可用的 SVN 更新组件。请重新安装 SheetPocket。'
+            'No SVN updater is available on this computer. Please reinstall SheetPocket.'
           )
         )
       }
@@ -537,7 +537,7 @@ export class VcsService {
       if (await this.hasMarker(root, 'svn')) {
         problems.push({
           kind: 'svn',
-          message: '无法识别这个 SVN 工作副本。',
+          message: 'This SVN working copy could not be recognized.',
           detail: cleanDetail(info.stderr || info.stdout)
         })
       }
@@ -549,7 +549,7 @@ export class VcsService {
     if (!wcRootMatch?.[1] || !urlMatch?.[1]) {
       problems.push({
         kind: 'svn',
-        message: 'SVN 工作副本的信息不完整。',
+        message: 'The SVN working copy information is incomplete.',
         detail: cleanDetail(info.stdout)
       })
       return { targets, problems }
@@ -625,18 +625,18 @@ export class VcsService {
   async update(context: VcsUpdateContext): Promise<VcsUpdateResult> {
     const empty = baseResult(context.kind)
     if (this.activeUpdate) {
-      return { ...empty, code: 'busy', message: '已经有一个更新正在进行，请等它结束。' }
+      return { ...empty, code: 'busy', message: 'An update is already running. Please wait for it to finish.' }
     }
     this.activeUpdate = true
     try {
       if (!context.root) {
-        return { ...empty, code: 'blocked', message: '请先选择一个文件夹。' }
+        return { ...empty, code: 'blocked', message: 'Choose a folder first.' }
       }
       if (context.signal?.aborted) {
-        return { ...empty, code: 'cancelled', message: '更新已取消，没有改动工作区。' }
+        return { ...empty, code: 'cancelled', message: 'The update was cancelled. The workspace was not changed.' }
       }
 
-      this.emit(context, 'preflight', '正在确认工作区和版本库…')
+      this.emit(context, 'preflight', 'Checking the workspace and repository…')
       const detection = await this.detect(context.root)
       const target = detection.targets.find((candidate) => candidate.kind === context.kind) ?? null
       if (!target) {
@@ -645,28 +645,28 @@ export class VcsService {
           code: 'blocked',
           message:
             context.kind === 'git'
-              ? '当前文件夹没有检测到 Git 工作区。它应该是一个已经克隆好的 Git 仓库（或仓库内的文件夹）。'
-              : '当前文件夹没有检测到 SVN 工作副本。它应该是一个已经检出好的 SVN 目录。'
+              ? 'No Git workspace was found in this folder. It needs to be an existing Git clone, or a folder inside one.'
+              : 'No SVN working copy was found in this folder. It needs to be an existing SVN checkout.'
         }
       }
       if (target.state === 'blocked') {
         return this.withTarget(empty, target, {
           code: 'blocked',
-          message: target.blockedReason ?? '更新条件不满足。',
+          message: target.blockedReason ?? 'The update conditions are not met.',
           detail: target.blockedDetail
         })
       }
       if (target.needsScopeConfirmation && !context.confirmed) {
         return this.withTarget(empty, target, {
           code: 'needs-confirmation',
-          message: `所选文件夹位于仓库的子目录中。继续会更新整个${context.kind === 'git' ? ' Git 仓库' : ' SVN 工作副本'}。`,
-          detail: '请确认更新范围后再继续。'
+          message: `The selected folder is inside the repository. Continuing will update the entire ${context.kind === 'git' ? 'Git repository' : 'SVN working copy'}.`,
+          detail: 'Confirm the update scope before continuing.'
         })
       }
       if (context.signal?.aborted) {
         return this.withTarget(empty, target, {
           code: 'cancelled',
-          message: '更新已取消，没有改动工作区。'
+          message: 'The update was cancelled. The workspace was not changed.'
         })
       }
 
@@ -674,7 +674,7 @@ export class VcsService {
       if (!runtime.executable) {
         return this.withTarget(empty, target, {
           code: 'blocked',
-          message: `缺少 ${context.kind === 'git' ? 'Git' : 'SVN'} 更新组件。请重新安装 SheetPocket。`
+          message: `The ${context.kind === 'git' ? 'Git' : 'SVN'} updater is missing. Please reinstall SheetPocket.`
         })
       }
 
@@ -698,18 +698,18 @@ export class VcsService {
     const apply = (patch: Partial<VcsUpdateResult>): VcsUpdateResult =>
       this.withTarget(empty, target, patch)
 
-    this.emit(context, 'fetching', '正在获取远程最新信息…')
+    this.emit(context, 'fetching', 'Fetching the latest remote information…')
     const fetch = await this.gitRun(executable, repoRoot, ['fetch', '--prune'], {
       timeoutMs: FETCH_TIMEOUT_MS,
       signal: context.signal
     })
     if (fetch.canceled) {
-      return apply({ code: 'cancelled', message: '更新已取消，没有改动工作区。' })
+      return apply({ code: 'cancelled', message: 'The update was cancelled. The workspace was not changed.' })
     }
     if (fetch.timedOut) {
       return apply({
         code: 'failed',
-        message: '连接远程仓库超时，请检查网络或代理设置后重试。',
+        message: 'Connecting to the remote repository timed out. Check the network or proxy settings and try again.',
         detail: cleanDetail(fetch.stderr)
       })
     }
@@ -722,7 +722,7 @@ export class VcsService {
       })
     }
     if (context.signal?.aborted) {
-      return apply({ code: 'cancelled', message: '更新已取消，没有改动工作区。' })
+      return apply({ code: 'cancelled', message: 'The update was cancelled. The workspace was not changed.' })
     }
 
     const refs = await this.readGitRefs(executable, repoRoot)
@@ -731,19 +731,19 @@ export class VcsService {
     if (!refs.branch) {
       return apply({
         code: 'blocked',
-        message: '当前处于分离 HEAD 状态，不知道应该更新哪个分支。请先在 Git 客户端切回一个分支。',
+        message: 'HEAD is detached, so there is no branch to update. Switch back to a branch in your Git client first.',
         detail: refs.branchDetail || null
       })
     }
     if (!refs.upstream) {
       return apply({
         code: 'blocked',
-        message: '当前分支还没有设置上游分支。请先在 Git 客户端为它设置上游（例如 origin/main）。',
+        message: 'This branch has no upstream. Set an upstream in your Git client first, for example origin/main.',
         detail: refs.upstreamDetail || null
       })
     }
 
-    this.emit(context, 'comparing', '正在比较本地和远程分支…')
+    this.emit(context, 'comparing', 'Comparing local and remote branches…')
     const compare = await this.gitRun(executable, repoRoot, [
       'rev-list',
       '--left-right',
@@ -753,7 +753,7 @@ export class VcsService {
     if (compare.code !== 0) {
       return apply({
         code: 'failed',
-        message: '无法比较本地和远程分支。',
+        message: 'Could not compare the local and remote branches.',
         detail: cleanDetail(compare.stderr)
       })
     }
@@ -763,7 +763,7 @@ export class VcsService {
     if (ahead === undefined || behind === undefined || !Number.isFinite(ahead) || !Number.isFinite(behind)) {
       return apply({
         code: 'failed',
-        message: 'Git 返回了无法理解的比较结果。',
+        message: 'Git returned an unexpected comparison result.',
         detail: cleanDetail(compare.stdout)
       })
     }
@@ -772,7 +772,7 @@ export class VcsService {
       return apply({
         ok: true,
         code: 'up-to-date',
-        message: '已经是最新的，不需要更新。',
+        message: 'Already up to date.',
         commitsAhead: 0,
         commitsBehind: 0
       })
@@ -781,7 +781,7 @@ export class VcsService {
       return apply({
         ok: true,
         code: 'ahead',
-        message: `本地有 ${ahead} 个提交尚未推送，目前无需更新。`,
+        message: `This branch is ${ahead} commit${ahead === 1 ? '' : 's'} ahead of the remote. No update is needed.`,
         commitsAhead: ahead,
         commitsBehind: 0
       })
@@ -789,25 +789,25 @@ export class VcsService {
     if (ahead > 0) {
       return apply({
         code: 'diverged',
-        message: '本地分支和远程分支已经分叉，无法安全快进。请先在 Git 客户端处理合并或变基。',
+        message: 'The local and remote branches have diverged, so a safe fast-forward is not possible. Resolve the merge or rebase in your Git client first.',
         commitsAhead: ahead,
         commitsBehind: behind
       })
     }
     if (context.signal?.aborted) {
-      return apply({ code: 'cancelled', message: '更新已取消，没有改动工作区。' })
+      return apply({ code: 'cancelled', message: 'The update was cancelled. The workspace was not changed.' })
     }
 
     const oldHeadResult = await this.gitRun(executable, repoRoot, ['rev-parse', 'HEAD'])
     const oldHead = oldHeadResult.code === 0 ? oldHeadResult.stdout.trim() : null
-    this.emit(context, 'updating', `正在快进到最新版本（${behind} 个提交）…`)
+    this.emit(context, 'updating', `Fast-forwarding ${behind} commit${behind === 1 ? '' : 's'}…`)
     const merge = await this.gitRun(executable, repoRoot, ['merge', '--ff-only', '@{u}'], {
       timeoutMs: UPDATE_TIMEOUT_MS
     })
     if (merge.timedOut) {
       return apply({
         code: 'failed',
-        message: 'Git 更新超时。请稍后刷新查看工作区状态。',
+        message: 'The Git update timed out. Refresh later to check the workspace.',
         detail: cleanDetail(merge.stderr)
       })
     }
@@ -821,14 +821,14 @@ export class VcsService {
       ) {
         return apply({
           code: 'blocked',
-          message: '工作区有未提交的修改，更新已暂停，没有覆盖任何本地内容。请先提交或暂存这些修改。',
+          message: 'The workspace has uncommitted changes. The update was paused and no local files were overwritten. Commit or stash those changes first.',
           detail: cleanDetail(stderr)
         })
       }
       if (/not possible to fast-forward|diverging|not something we can merge/.test(lower)) {
         return apply({
           code: 'diverged',
-          message: '本地分支和远程分支已经分叉，无法安全快进。请先在 Git 客户端处理合并或变基。',
+          message: 'The local and remote branches have diverged, so a safe fast-forward is not possible. Resolve the merge or rebase in your Git client first.',
           detail: cleanDetail(stderr)
         })
       }
@@ -858,8 +858,8 @@ export class VcsService {
       code: 'updated',
       message:
         filesChanged !== null
-          ? `已更新到最新版本，共变动 ${filesChanged} 个文件。表格列表会自动刷新。`
-          : '已更新到最新版本。表格列表会自动刷新。',
+          ? `Updated to the latest version. ${filesChanged} file${filesChanged === 1 ? '' : 's'} changed. The workbook list will refresh automatically.`
+          : 'Updated to the latest version. The workbook list will refresh automatically.',
       filesChanged,
       commitsBehind: behind,
       commitsAhead: 0
@@ -876,11 +876,11 @@ export class VcsService {
       this.withTarget(empty, target, patch)
 
     if (context.signal?.aborted) {
-      return apply({ code: 'cancelled', message: '更新已取消，没有改动工作区。' })
+      return apply({ code: 'cancelled', message: 'The update was cancelled. The workspace was not changed.' })
     }
     // Do not forcibly kill svn update midway: cancellation is only offered
     // before this point. A timeout still bounds a stuck network operation.
-    this.emit(context, 'updating', '正在从 SVN 获取更新…')
+    this.emit(context, 'updating', 'Fetching SVN updates…')
     const update = await this.svnRun(
       executable,
       ['update', '--non-interactive', '--accept', 'postpone', target.repoRoot],
@@ -889,7 +889,7 @@ export class VcsService {
     if (update.timedOut) {
       return apply({
         code: 'failed',
-        message: 'SVN 更新超时。请检查网络，必要时在原 SVN 客户端中确认工作副本状态。',
+        message: 'The SVN update timed out. Check the network and, if needed, inspect the working copy in your SVN client.',
         detail: cleanDetail(update.stderr)
       })
     }
@@ -905,10 +905,10 @@ export class VcsService {
       if (status.code === 0) conflicts = parseSvnConflicts(status.stdout)
     }
     if (conflicts.length > 0) {
-      this.emit(context, 'conflicts', `发现 ${conflicts.length} 个冲突文件。`)
+      this.emit(context, 'conflicts', `Found ${conflicts.length} conflicted file${conflicts.length === 1 ? '' : 's'}.`)
       return apply({
         code: 'conflict',
-        message: `SVN 更新完成，但有 ${conflicts.length} 个文件发生冲突。请到原 SVN 客户端中处理；SheetPocket 没有改动这些冲突。`,
+        message: `The SVN update finished, but ${conflicts.length} file${conflicts.length === 1 ? '' : 's'} conflicted. Resolve them in your SVN client. SheetPocket left those conflicts unchanged.`,
         detail: cleanDetail(update.stdout + '\n' + update.stderr),
         conflicts
       })
@@ -918,7 +918,7 @@ export class VcsService {
       if (update.error) {
         return apply({
           code: 'failed',
-          message: '无法启动 SVN 更新组件。请重新安装 SheetPocket。',
+          message: 'The SVN updater could not start. Please reinstall SheetPocket.',
           detail: update.error
         })
       }
@@ -938,17 +938,17 @@ export class VcsService {
       return apply({
         ok: true,
         code: 'up-to-date',
-        message: '已经是最新的，不需要更新。'
+        message: 'Already up to date.'
       })
     }
-    this.emit(context, 'comparing', '正在确认更新结果…')
+    this.emit(context, 'comparing', 'Checking the update result…')
     return apply({
       ok: true,
       code: 'updated',
       message:
         filesChanged > 0
-          ? `已更新到最新版本，共变动 ${filesChanged} 个文件。表格列表会自动刷新。`
-          : '已更新到最新版本。表格列表会自动刷新。',
+          ? `Updated to the latest version. ${filesChanged} file${filesChanged === 1 ? '' : 's'} changed. The workbook list will refresh automatically.`
+          : 'Updated to the latest version. The workbook list will refresh automatically.',
       filesChanged
     })
   }

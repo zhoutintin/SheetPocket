@@ -137,10 +137,10 @@ function createWindow(settings: SettingsStore): BrowserWindow {
         void dialog
           .showMessageBox(window, {
             type: 'info',
-            title: '更新仍在进行',
-            message: '更新仍在进行，请等它结束后再关闭窗口。',
-            detail: '可以回到窗口取消正在获取远程信息的操作。',
-            buttons: ['知道了'],
+            title: 'Update still running',
+            message: 'An update is still running. Please wait for it to finish before closing.',
+            detail: 'You can return to the window and cancel the remote fetch.',
+            buttons: ['Got it'],
             noLink: true
           })
           .finally(() => {

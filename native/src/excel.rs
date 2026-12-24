@@ -239,7 +239,7 @@ fn extract_sheet(
                 // A malformed/unsupported worksheet should not make us silently
                 // present an empty sheet. Propagate the reader's message.
                 return Err(Error::from_reason(format!(
-                    "无法读取子表「{}」：{error}",
+                    "Could not read sheet \"{}\": {error}",
                     metadata.name
                 )));
             }
@@ -367,7 +367,7 @@ fn extract_sheet(
 
 fn extract_workbook(path: &str) -> Result<Vec<SheetExtraction>> {
     let mut workbook = open_workbook_auto(path)
-        .map_err(|error| Error::from_reason(format!("无法打开工作簿：{error}")))?;
+        .map_err(|error| Error::from_reason(format!("Could not open workbook: {error}")))?;
     let metadata = workbook.sheets_metadata().to_vec();
     let mut sheets = Vec::with_capacity(metadata.len());
 
@@ -431,7 +431,7 @@ impl WorkbookPreview {
         let sheet = self
             .sheets
             .get(sheet_index as usize)
-            .ok_or_else(|| Error::from_reason("子表不存在".to_string()))?;
+            .ok_or_else(|| Error::from_reason("Sheet not found".to_string()))?;
         let start_row = start_row.max(1);
         let start_col = start_col.max(1);
         let row_count = row_count.clamp(1, 1_000);

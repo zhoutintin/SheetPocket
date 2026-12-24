@@ -85,7 +85,7 @@ export function SheetView({
         if (cancelled) return
         setError({
           code: 'PREVIEW_FAILED',
-          message: '暂时无法读取这个子表，请稍后再试。',
+          message: 'This sheet could not be read. Please try again.',
           detail: reason instanceof Error ? reason.message : String(reason)
         })
         setLoading(false)
@@ -165,8 +165,8 @@ export function SheetView({
           <span className="empty-icon">
             <FileSpreadsheet size={24} aria-hidden="true" />
           </span>
-          <strong>这个子表是空的</strong>
-          <p>没有可预览的单元格。它仍会出现在工作簿的概览里。</p>
+          <strong>This sheet is empty</strong>
+          <p>There are no cells to preview. It still appears in the workbook overview.</p>
         </div>
       </div>
     )
@@ -185,25 +185,25 @@ export function SheetView({
         <div className="sheet-toolbar-meta">
           <span className="preview-pill">
             <LockKeyhole size={12} aria-hidden="true" />
-            只读预览
+            Read-only preview
           </span>
           <span className="sheet-dimensions">
-            共 {formatNumber(sheet.rowCount)} 行 × {formatNumber(sheet.colCount)} 列
+            {formatNumber(sheet.rowCount)} rows × {formatNumber(sheet.colCount)} columns
           </span>
         </div>
-        <div className="pagers" aria-label="预览分页">
+        <div className="pagers" aria-label="Preview paging">
           {showRowPager && (
             <div className="pager">
               <span className="pager-label">
-                行 {formatNumber(startRow)}–{formatNumber(endRow)}
+                Rows {formatNumber(startRow)}–{formatNumber(endRow)}
               </span>
               <button
                 type="button"
                 className="pager-button"
                 onClick={() => goRow(-1)}
                 disabled={!canPreviousRow}
-                aria-label="上一段行"
-                title="上一段行"
+                aria-label="Previous rows"
+                title="Previous rows"
               >
                 <ChevronLeft size={15} aria-hidden="true" />
               </button>
@@ -212,8 +212,8 @@ export function SheetView({
                 className="pager-button"
                 onClick={() => goRow(1)}
                 disabled={!canNextRow}
-                aria-label="下一段行"
-                title="下一段行"
+                aria-label="Next rows"
+                title="Next rows"
               >
                 <ChevronRight size={15} aria-hidden="true" />
               </button>
@@ -222,15 +222,15 @@ export function SheetView({
           {showColPager && (
             <div className="pager">
               <span className="pager-label">
-                列 {columnLabel(startCol)}–{columnLabel(endCol)}
+                Columns {columnLabel(startCol)}–{columnLabel(endCol)}
               </span>
               <button
                 type="button"
                 className="pager-button"
                 onClick={() => goCol(-1)}
                 disabled={!canPreviousCol}
-                aria-label="上一段列"
-                title="上一段列"
+                aria-label="Previous columns"
+                title="Previous columns"
               >
                 <ChevronLeft size={15} aria-hidden="true" />
               </button>
@@ -239,8 +239,8 @@ export function SheetView({
                 className="pager-button"
                 onClick={() => goCol(1)}
                 disabled={!canNextCol}
-                aria-label="下一段列"
-                title="下一段列"
+                aria-label="Next columns"
+                title="Next columns"
               >
                 <ChevronRight size={15} aria-hidden="true" />
               </button>
@@ -253,7 +253,7 @@ export function SheetView({
         {loading && (
           <div className="grid-state" role="status" aria-live="polite">
             <LoaderCircle size={20} className="spin" aria-hidden="true" />
-            <span>正在读取这一页…</span>
+            <span>Loading this page…</span>
           </div>
         )}
 
@@ -262,18 +262,18 @@ export function SheetView({
             <span className="empty-icon">
               <TriangleAlert size={22} aria-hidden="true" />
             </span>
-            <strong>这一页没有读出来</strong>
+            <strong>This page could not be loaded</strong>
             <p>{error.message}</p>
             <button
               type="button"
               className="btn"
               onClick={() => setRetryTick((value) => value + 1)}
             >
-              重试
+              Retry
             </button>
             {error.detail && (
               <details className="tech-details">
-                <summary>技术详情</summary>
+                <summary>Technical details</summary>
                 <pre>{error.detail}</pre>
               </details>
             )}
@@ -281,8 +281,8 @@ export function SheetView({
         )}
 
         {!loading && !error && data && (
-          <div className="grid-scroll" ref={scrollRef} tabIndex={0} aria-label={`${sheet.name} 只读预览`}>
-            <table className="sheet-table" aria-label={`${sheet.name} 单元格预览`}>
+          <div className="grid-scroll" ref={scrollRef} tabIndex={0} aria-label={`${sheet.name} read-only preview`}>
+            <table className="sheet-table" aria-label={`${sheet.name} cell preview`}>
               <colgroup>
                 <col style={{ width: 56 }} />
                 {colNumbers.map((col) => (
@@ -293,7 +293,7 @@ export function SheetView({
                 <tr>
                   <th className="grid-corner" aria-hidden="true" />
                   {colNumbers.map((col) => (
-                    <th scope="col" className="grid-col-head" key={col} title={`第 ${col} 列`}>
+                    <th scope="col" className="grid-col-head" key={col} title={`Column ${col}`}>
                       {columnLabel(col)}
                     </th>
                   ))}
@@ -316,7 +316,7 @@ export function SheetView({
                       if (highlight === address) classes.push('hit-cell')
                       const title = cell
                         ? cell.formula
-                          ? `${cell.formula}\n显示值：${cell.text}`
+                          ? `${cell.formula}\nDisplayed value: ${cell.text}`
                           : cell.text
                         : undefined
                       return (
@@ -330,7 +330,7 @@ export function SheetView({
                             {cell ? normalizeDisplayText(cell.text) : ''}
                           </span>
                           {cell?.formula && (
-                            <span className="formula-mark" aria-label="包含公式">
+                            <span className="formula-mark" aria-label="Contains formula">
                               ƒ
                             </span>
                           )}

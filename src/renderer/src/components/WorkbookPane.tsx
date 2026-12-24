@@ -48,13 +48,13 @@ function SheetBadges({ sheet }: { sheet: SheetSummary }): React.JSX.Element {
       {sheet.kind === 'chartsheet' && (
         <span className="sheet-badge sheet-badge-kind">
           <ChartColumn size={11} aria-hidden="true" />
-          图表
+          Chart
         </span>
       )}
       {sheet.kind === 'unknown' && (
         <span className="sheet-badge sheet-badge-kind">
           <FileQuestion size={11} aria-hidden="true" />
-          其他
+          Other
         </span>
       )}
     </>
@@ -62,10 +62,10 @@ function SheetBadges({ sheet }: { sheet: SheetSummary }): React.JSX.Element {
 }
 
 function summaryText(sheet: SheetSummary): string {
-  if (sheet.kind === 'chartsheet') return '图表工作表'
-  if (sheet.kind === 'unknown') return '非普通数据表'
-  if (sheet.rowCount === 0 || sheet.colCount === 0) return '空子表'
-  return `共 ${formatNumber(sheet.rowCount)} 行 × ${formatNumber(sheet.colCount)} 列`
+  if (sheet.kind === 'chartsheet') return 'Chart sheet'
+  if (sheet.kind === 'unknown') return 'Unsupported sheet'
+  if (sheet.rowCount === 0 || sheet.colCount === 0) return 'Empty sheet'
+  return `${formatNumber(sheet.rowCount)} rows × ${formatNumber(sheet.colCount)} columns`
 }
 
 function Overview({
@@ -79,10 +79,10 @@ function Overview({
     <div className="detail-scroll overview-scroll">
       <div className="overview-heading">
         <div>
-          <h2>子表</h2>
-          <p>全部按工作簿中的顺序列出，选一张查看只读预览。</p>
+          <h2>Sheets</h2>
+          <p>Listed in workbook order. Open one for a read-only preview.</p>
         </div>
-        <span className="overview-count">{formatNumber(workbook.sheets.length)} 张</span>
+        <span className="overview-count">{formatNumber(workbook.sheets.length)}</span>
       </div>
 
       {workbook.sheets.length === 0 ? (
@@ -90,8 +90,8 @@ function Overview({
           <span className="empty-icon">
             <FileQuestion size={24} aria-hidden="true" />
           </span>
-          <strong>这个工作簿里没有可显示的子表</strong>
-          <p>文件可能包含不受支持的结构。</p>
+          <strong>This workbook has no sheets to show</strong>
+          <p>The file may contain an unsupported structure.</p>
         </div>
       ) : (
         <div className="sheet-card-grid">
@@ -101,7 +101,7 @@ function Overview({
               key={`${workbook.id}:${sheet.index}`}
               className="sheet-card"
               onClick={() => onOpenSheet(sheet.index)}
-              aria-label={`打开子表 ${sheet.name}`}
+              aria-label={`Open sheet ${sheet.name}`}
             >
               <span className="sheet-card-top">
                 <span className="sheet-card-number">
@@ -126,8 +126,8 @@ function Overview({
                 {sheet.preview
                   ? sheet.preview
                   : sheet.kind === 'chartsheet'
-                    ? '这个图表工作表没有可预览的单元格。'
-                    : '暂无内容'}
+                    ? 'This chart sheet has no cells to preview.'
+                    : 'No preview'}
               </span>
             </button>
           ))}
@@ -153,17 +153,17 @@ function EmptyDetail({
       <span className="empty-icon empty-icon-large">
         <FileSpreadsheet size={28} aria-hidden="true" />
       </span>
-      <h2>{emptyFolder ? '这里还没有 Excel 文件' : '从左侧选择一个工作簿'}</h2>
+      <h2>{emptyFolder ? 'No Excel files here yet' : 'Choose a workbook on the left'}</h2>
       <p>
         {emptyFolder
-          ? 'SheetPocket 会递归查看这个文件夹和它的所有子目录。支持 .xlsx、.xlsm、.xlsb 和 .xls。'
-          : '选择一个工作簿，先看清它的全部子表，再打开只读预览。'}
+          ? 'SheetPocket scans this folder and every subfolder. Supports .xlsx, .xlsm, .xlsb, and .xls.'
+          : 'Pick a workbook to review every sheet, then open a read-only preview.'}
       </p>
       {emptyFolder && (
         <div className="empty-actions">
           <button type="button" className="btn btn-primary" onClick={onChooseFolder}>
             <FolderOpen size={15} aria-hidden="true" />
-            选择其他文件夹
+            Choose another folder
           </button>
           <button
             type="button"
@@ -172,7 +172,7 @@ function EmptyDetail({
             disabled={refreshing}
           >
             <RefreshCw size={14} className={refreshing ? 'spin' : undefined} aria-hidden="true" />
-            重新检查
+            Check again
           </button>
         </div>
       )}
@@ -211,11 +211,11 @@ export function WorkbookPane({
   const sublineParts = [
     formatDirectory(workbook.directory),
     formatBytes(workbook.size),
-    `修改于 ${formatModified(workbook.mtimeMs)}`
+    `Modified ${formatModified(workbook.mtimeMs)}`
   ].filter(Boolean)
 
   return (
-    <section className="detail-pane" aria-label="工作簿内容">
+    <section className="detail-pane" aria-label="Workbook contents">
       <div className="workbook-head">
         <div className="workbook-ident">
           <div className="workbook-title-line">
@@ -229,10 +229,10 @@ export function WorkbookPane({
           type="button"
           className="reveal-button"
           onClick={() => onRevealWorkbook(workbook.id)}
-          title="在资源管理器中显示这个工作簿"
+          title="Show this workbook in File Explorer"
         >
           <FolderSearch size={15} aria-hidden="true" />
-          在资源管理器中显示
+          Show in File Explorer
         </button>
       </div>
 
@@ -240,7 +240,7 @@ export function WorkbookPane({
         <div
           className="detail-tabs"
           role="tablist"
-          aria-label="工作簿视图"
+          aria-label="Workbook views"
           onWheel={(event) => {
             if (event.deltaY !== 0) event.currentTarget.scrollLeft += event.deltaY
           }}
@@ -253,7 +253,7 @@ export function WorkbookPane({
             onClick={() => onViewChange({ mode: 'overview' })}
           >
             <LayoutGrid size={14} aria-hidden="true" />
-            概览
+            Overview
           </button>
           {workbook.sheets.map((sheet) => {
             const active = !showingOverview && activeSheet?.index === sheet.index
@@ -267,7 +267,7 @@ export function WorkbookPane({
                 className={`detail-tab ${active ? 'is-active' : ''} ${
                   hidden ? 'detail-tab-hidden' : ''
                 }`}
-                title={`${sheet.name}${hidden ? `（${visibilityLabel(sheet.visibility)}）` : ''}`}
+                title={`${sheet.name}${hidden ? ` (${visibilityLabel(sheet.visibility)})` : ''}`}
                 onClick={() => onOpenSheet(sheet.index)}
               >
                 {sheet.visibility !== 'visible' && <EyeOff size={12} aria-hidden="true" />}
@@ -286,8 +286,8 @@ export function WorkbookPane({
           <span className="detail-state-icon">
             <LoaderCircle size={24} className="spin" aria-hidden="true" />
           </span>
-          <strong>正在读取子表…</strong>
-          <p>文件内容不会上传，解析在本机完成。</p>
+          <strong>Reading sheets…</strong>
+          <p>Files stay on this computer. Parsing happens locally.</p>
         </div>
       )}
 
@@ -296,11 +296,11 @@ export function WorkbookPane({
           <span className="empty-icon empty-icon-large">
             <TriangleAlert size={26} aria-hidden="true" />
           </span>
-          <strong>{workbook.error?.message ?? '这个工作簿无法读取'}</strong>
-          <p>其他工作簿不受影响。可以尝试用 Excel 打开并重新保存，或点击右上角在资源管理器中显示。</p>
+          <strong>{workbook.error?.message ?? 'This workbook could not be read'}</strong>
+          <p>Other workbooks are unaffected. Try opening and saving it in Excel, or use Show in File Explorer.</p>
           {workbook.error?.detail && (
             <details className="tech-details">
-              <summary>技术详情</summary>
+              <summary>Technical details</summary>
               <pre>{workbook.error.detail}</pre>
             </details>
           )}

@@ -137,7 +137,7 @@ describe('WorkspaceService', () => {
 
         const broken = snapshot.workbooks.find((workbook) => workbook.name === '损坏的工作簿.xlsx')
         expect(broken?.state).toBe('error')
-        expect(broken?.error?.message).toContain('无法读取')
+        expect(broken?.error?.message).toContain('could not be read')
 
         const found = await harness.service.search({ query: '蓝鲸', limit: 2 })
         expect(found.total).toBe(9)
@@ -194,7 +194,7 @@ describe('WorkspaceService', () => {
             colCount: 10
           })
           .catch((error: Error) => error)
-        expect(String(brokenResult)).toContain('工作簿')
+        expect(String(brokenResult)).toContain('workbook')
       } finally {
         await harness.dispose()
       }

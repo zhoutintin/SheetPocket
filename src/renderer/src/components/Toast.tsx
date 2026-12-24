@@ -23,7 +23,7 @@ export function Toast({
       <button
         type="button"
         className="toast-close"
-        aria-label="关闭提示"
+        aria-label="Dismiss notification"
         onClick={onDismiss}
       >
         <X size={15} aria-hidden="true" />

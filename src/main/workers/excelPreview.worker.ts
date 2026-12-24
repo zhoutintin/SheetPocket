@@ -29,7 +29,7 @@ parentPort.on('message', (message: WorkerCall) => {
         cacheKey = request.cacheKey
       }
       if (request.sheetIndex < 0 || request.sheetIndex >= preview.sheetCount()) {
-        throw new Error('子表不存在')
+        throw new Error('Sheet not found')
       }
       const result = preview.window(
         request.sheetIndex,

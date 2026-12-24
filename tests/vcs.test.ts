@@ -273,7 +273,7 @@ describe('VcsService / Git', () => {
     const detection = await service.detect(work)
     const target = detection.targets.find((candidate) => candidate.kind === 'git')
     expect(target?.state).toBe('blocked')
-    expect(target?.blockedReason).toContain('上游')
+    expect(target?.blockedReason).toContain('upstream')
     const result = await service.update({
       kind: 'git',
       root: work,

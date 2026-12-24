@@ -46,12 +46,12 @@ export async function chooseFolder(
   folder: string
 ): Promise<void> {
   await mockFolderDialog(app, folder)
-  await page.getByRole('button', { name: /选择表格文件夹|切换文件夹/ }).first().click()
+  await page.getByRole('button', { name: /Choose folder|Switch folder/ }).first().click()
 }
 
 export async function waitForIndex(page: Page): Promise<void> {
   await expect(page.locator('.index-progress')).toHaveCount(0, { timeout: 30_000 })
-  await expect(page.locator('.file-meta', { hasText: '正在读取' })).toHaveCount(0, {
+  await expect(page.locator('.file-meta', { hasText: 'Reading' })).toHaveCount(0, {
     timeout: 30_000
   })
 }

@@ -34,7 +34,7 @@ export class RpcWorkerPool {
 
   call<T>(method: string, params: unknown, timeoutMs = 120_000): Promise<T> {
     if (this.disposed) {
-      return Promise.reject(new Error(`${this.label} worker pool 已关闭`))
+      return Promise.reject(new Error(`${this.label} worker pool is closed`))
     }
     return new Promise<T>((resolve, reject) => {
       this.queue.push({
@@ -69,7 +69,7 @@ export class RpcWorkerPool {
       const job = this.queue.shift()
       if (!job) return
       if (job.epoch !== this.epoch) {
-        job.reject(new Error('工作区已切换'))
+        job.reject(new Error('Workspace changed'))
         continue
       }
       slot.busy = true
@@ -77,7 +77,7 @@ export class RpcWorkerPool {
         .call(job.method, job.params, job.timeoutMs)
         .then((result) => {
           if (job.epoch === this.epoch) job.resolve(result)
-          else job.reject(new Error('工作区已切换'))
+          else job.reject(new Error('Workspace changed'))
         })
         .catch((error: unknown) => {
           job.reject(error instanceof Error ? error : new Error(String(error)))
@@ -101,7 +101,7 @@ export class RpcWorkerPool {
    */
   reset(): void {
     this.epoch += 1
-    for (const job of this.queue) job.reject(new Error('工作区已切换'))
+    for (const job of this.queue) job.reject(new Error('Workspace changed'))
     this.queue = []
     const oldSlots = this.slots
     this.slots = []

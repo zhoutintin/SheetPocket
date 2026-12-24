@@ -28,8 +28,8 @@ export function TopBar({
   const targets = detection?.targets ?? []
   const onlyTarget = targets.length === 1 ? targets[0] : null
   const updateLabel = onlyTarget
-    ? `${onlyTarget.kind === 'git' ? 'Git' : 'SVN'} 更新`
-    : '更新'
+    ? `Update ${onlyTarget.kind === 'git' ? 'Git' : 'SVN'}`
+    : 'Update'
   const targetBlocked = onlyTarget?.state === 'blocked'
 
   return (
@@ -53,8 +53,8 @@ export function TopBar({
               }
             }}
             disabled={!searchEnabled}
-            placeholder={searchEnabled ? '搜索所有表格内容…' : '当前没有可搜索的表格'}
-            aria-label="搜索所有表格内容"
+            placeholder={searchEnabled ? 'Search all spreadsheet content…' : 'No spreadsheets to search'}
+            aria-label="Search all spreadsheet content"
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
@@ -65,8 +65,8 @@ export function TopBar({
             <button
               type="button"
               className="search-clear"
-              aria-label="清空搜索"
-              title="清空搜索"
+              aria-label="Clear search"
+              title="Clear search"
               onClick={() => {
                 onSearchChange('')
                 searchInputRef.current?.focus()
@@ -93,9 +93,9 @@ export function TopBar({
             title={
               onlyTarget
                 ? onlyTarget.state === 'blocked'
-                  ? onlyTarget.blockedReason ?? '暂时无法更新'
-                  : `更新 ${onlyTarget.repoRoot}`
-                : '检测并更新 Git 或 SVN 工作区'
+                  ? onlyTarget.blockedReason ?? 'Update unavailable'
+                  : `Update ${onlyTarget.repoRoot}`
+                : 'Detect and update a Git or SVN workspace'
             }
           >
             {onlyTarget?.kind === 'svn' ? (

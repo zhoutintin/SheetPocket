@@ -10,7 +10,7 @@ import {
   TriangleAlert
 } from 'lucide-react'
 import type { SearchHit, WorkbookSummary, WorkspaceSnapshot } from '@shared/types'
-import { formatDirectory, formatNumber, normalizeDisplayText } from '../format'
+import { formatDirectory, formatNumber, normalizeDisplayText, pluralSheets } from '../format'
 import type { SearchViewState } from '../types'
 
 interface SidebarProps {
@@ -75,7 +75,7 @@ function FileList({
   })
 
   return (
-    <div ref={parentRef} className="file-list-scroll" aria-label="Excel 工作簿">
+    <div ref={parentRef} className="file-list-scroll" aria-label="Excel workbooks">
       <div className="file-list-canvas" style={{ height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((item) => {
           const row = rows[item.index]
@@ -99,10 +99,10 @@ function FileList({
           const selected = workbook.id === selectedId
           const meta =
             workbook.state === 'indexing'
-              ? '正在读取…'
+              ? 'Reading…'
               : workbook.state === 'error'
-                ? '无法读取'
-                : `${formatNumber(workbook.sheets.length)} 张子表`
+                ? 'Unreadable'
+                : pluralSheets(workbook.sheets.length)
           return (
             <div
               key={row.key}
@@ -115,7 +115,7 @@ function FileList({
                 className={`file-row ${selected ? 'is-selected' : ''}`}
                 onClick={() => onSelectWorkbook(workbook.id)}
                 aria-current={selected ? 'true' : undefined}
-                aria-label={`${workbook.name}，${meta}`}
+                aria-label={`${workbook.name}, ${meta}`}
               >
                 <span className="file-glyph" aria-hidden="true">
                   <FileSpreadsheet size={18} strokeWidth={1.8} />
@@ -194,25 +194,28 @@ function SearchResults({
       ? Math.min(100, Math.round((snapshot.index.completed / snapshot.index.total) * 100))
       : 0
 
-  let heading = '正在搜索…'
+  let heading = 'Searching…'
   if (!pending && (search.phase === 'ready' || search.phase === 'loading')) {
-    heading = search.total > 0 ? `找到 ${formatNumber(search.total)} 处匹配` : '没有找到匹配'
+    heading =
+      search.total > 0
+        ? `${formatNumber(search.total)} ${search.total === 1 ? 'match' : 'matches'}`
+        : 'No matches'
   } else if (!pending && search.phase === 'error') {
-    heading = '搜索没有完成'
+    heading = 'Search failed'
   }
 
   return (
-    <div className="search-results" aria-label="搜索结果">
+    <div className="search-results" aria-label="Search results">
       <div className="search-results-head">
         <span className="results-heading">{heading}</span>
         {search.phase === 'ready' && search.total > 5000 && (
-          <span className="results-note">显示前 5,000 条</span>
+          <span className="results-note">Showing first 5,000</span>
         )}
       </div>
       {building && (
         <div className="indexing-note" aria-live="polite">
           <div className="indexing-note-row">
-            <span>正在整理全部子表</span>
+            <span>Indexing sheets</span>
             <span>
               {snapshot.index.completed} / {snapshot.index.total}
             </span>
@@ -241,10 +244,10 @@ function SearchResults({
             <span className="empty-icon">
               <TriangleAlert size={22} aria-hidden="true" />
             </span>
-            <strong>搜索暂时不可用</strong>
-            <p>{search.error?.message ?? '请稍后再试。'}</p>
+            <strong>Search is unavailable</strong>
+            <p>{search.error?.message ?? 'Please try again.'}</p>
             <button type="button" className="text-button" onClick={onRetrySearch}>
-              重试
+              Retry
             </button>
           </div>
         )}
@@ -254,11 +257,11 @@ function SearchResults({
             <span className="empty-icon">
               <SearchX size={22} aria-hidden="true" />
             </span>
-            <strong>没有找到“{query}”</strong>
+            <strong>No results for “{query}”</strong>
             <p>
               {!search.indexComplete
-                ? '索引还在建立，稍后会继续补充结果。'
-                : '试试更短的关键词。搜索会匹配所有子表里的单元格内容和公式。'}
+                ? 'Indexing is still running. More results will appear shortly.'
+                : 'Try a shorter keyword. Search matches cell values and formulas across every sheet.'}
             </p>
           </div>
         )}
@@ -287,7 +290,7 @@ function SearchResults({
                     <span className="hit-sheet">{hit.sheetName}</span>
                     <span aria-hidden="true">·</span>
                     <span className="hit-address">{hit.address}</span>
-                    {hit.field === 'formula' && <span className="hit-formula">公式</span>}
+                    {hit.field === 'formula' && <span className="hit-formula">Formula</span>}
                   </span>
                   <span className="hit-snippet">
                     <span>{normalizeDisplayText(hit.before)}</span>
@@ -308,12 +311,12 @@ function SearchResults({
             disabled={search.loadingMore}
           >
             {search.loadingMore && <LoaderCircle size={14} className="spin" aria-hidden="true" />}
-            {search.loadingMore ? '正在加载…' : '显示更多结果'}
+            {search.loadingMore ? 'Loading…' : 'Show more results'}
           </button>
         )}
         {!pending && search.phase === 'ready' && search.truncated && search.nextCursor === null && (
           <p className="results-limit">
-            匹配较多，仅显示前 5,000 条。请用更具体的关键词缩小范围。
+            Too many matches. Only the first 5,000 are shown. Try a more specific keyword.
           </p>
         )}
       </div>
@@ -344,7 +347,7 @@ export function Sidebar({
   const hasIssues = snapshot.issues.length > 0 || snapshot.stats.failedWorkbooks > 0
 
   return (
-    <aside className="sidebar" aria-label="工作区">
+    <aside className="sidebar" aria-label="Workspace">
       <div className="workspace-head">
         <div className="workspace-title-row">
           <div className="workspace-ident">
@@ -365,8 +368,8 @@ export function Sidebar({
               type="button"
               className="icon-button"
               onClick={onChoose}
-              aria-label="切换文件夹"
-              title="切换文件夹"
+              aria-label="Switch folder"
+              title="Switch folder"
             >
               <FolderOpen size={16} aria-hidden="true" />
             </button>
@@ -375,8 +378,8 @@ export function Sidebar({
               className="icon-button"
               onClick={onRefresh}
               disabled={refreshing || snapshot.status !== 'ready'}
-              aria-label="刷新文件夹"
-              title="刷新文件夹"
+              aria-label="Refresh folder"
+              title="Refresh folder"
             >
               <RefreshCw size={15} className={refreshing ? 'spin' : undefined} aria-hidden="true" />
             </button>
@@ -385,14 +388,15 @@ export function Sidebar({
 
         <div className="workspace-meta-row">
           <span>
-            {formatNumber(snapshot.stats.totalWorkbooks)} 个工作簿
+            {formatNumber(snapshot.stats.totalWorkbooks)}{' '}
+            {snapshot.stats.totalWorkbooks === 1 ? 'workbook' : 'workbooks'}
             <span className="dot-sep">·</span>
-            {formatNumber(snapshot.stats.totalSheets)} 张子表
+            {pluralSheets(snapshot.stats.totalSheets)}
           </span>
           {hasIssues && (
             <button type="button" className="issue-link" onClick={onShowIssues}>
               <TriangleAlert size={12} aria-hidden="true" />
-              有提示
+              Notices
             </button>
           )}
         </div>
@@ -400,7 +404,7 @@ export function Sidebar({
         {indexBuilding && (
           <div className="index-progress" aria-live="polite">
             <div className="index-progress-row">
-              <span>正在读取子表</span>
+              <span>Reading sheets</span>
               <span>
                 {snapshot.index.completed} / {snapshot.index.total}
               </span>
@@ -411,7 +415,7 @@ export function Sidebar({
           </div>
         )}
         {snapshot.watcher === 'degraded' && (
-          <div className="watcher-note">自动刷新不可用，可以点击刷新按钮手动更新。</div>
+          <div className="watcher-note">Auto-refresh is unavailable. Use Refresh to update manually.</div>
         )}
       </div>
 
@@ -429,8 +433,8 @@ export function Sidebar({
           <span className="empty-icon">
             <FileSpreadsheet size={22} aria-hidden="true" />
           </span>
-          <strong>没有找到 Excel 表格</strong>
-          <p>会把所有子目录一起找一遍。</p>
+          <strong>No Excel files found</strong>
+          <p>Every subfolder is included in the scan.</p>
         </div>
       ) : (
         <FileList

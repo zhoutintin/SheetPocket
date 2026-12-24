@@ -134,20 +134,20 @@ function friendlyParseIssue(error: unknown): UserIssue {
   if (/password|encrypted|encrypt|密码|加密/i.test(raw)) {
     return {
       code: 'password-protected',
-      message: '这个工作簿受密码保护，暂时无法读取预览或搜索。',
+      message: 'This workbook is password-protected and cannot be previewed or searched.',
       detail: raw
     }
   }
-  if (/zip|eocd|invalid|unsupported|format|cannot|无法打开工作簿|无法读取子表/i.test(raw)) {
+  if (/zip|eocd|invalid|unsupported|format|cannot|无法打开工作簿|无法读取子表|could not open workbook|could not read sheet/i.test(raw)) {
     return {
       code: 'workbook-unreadable',
-      message: '无法读取这个工作簿，它可能已损坏或格式不受支持。',
+      message: 'This workbook could not be read. It may be damaged or use an unsupported format.',
       detail: raw
     }
   }
   return {
     code: 'workbook-unreadable',
-    message: '无法读取这个工作簿。',
+    message: 'This workbook could not be read.',
     detail: raw
   }
 }
@@ -190,17 +190,17 @@ export class WorkspaceService {
       options.parseWorkerPath,
       { nativePath: options.nativePath },
       2,
-      'Excel 解析'
+      'Excel parser'
     )
     this.searchWorker = new RpcWorker(
       options.searchWorkerPath,
       { nativePath: options.nativePath },
-      '搜索索引'
+      'Search index'
     )
     this.previewWorker = new RpcWorker(
       options.previewWorkerPath,
       { nativePath: options.nativePath },
-      '表格预览'
+      'Sheet preview'
     )
   }
 
@@ -227,12 +227,12 @@ export class WorkspaceService {
     this.searchWorker = new RpcWorker(
       this.options.searchWorkerPath,
       { nativePath: this.options.nativePath },
-      '搜索索引'
+      'Search index'
     )
     this.previewWorker = new RpcWorker(
       this.options.previewWorkerPath,
       { nativePath: this.options.nativePath },
-      '表格预览'
+      'Sheet preview'
     )
   }
 
@@ -291,7 +291,7 @@ export class WorkspaceService {
         this.current.watcher = 'degraded'
         this.pushRuntimeIssue({
           code: 'watcher-unavailable',
-          message: '自动刷新暂时不可用，可以点击刷新按钮手动更新。',
+          message: 'Auto-refresh is unavailable. Use Refresh to update manually.',
           detail: errorText(error)
         })
         this.scheduleEmit()
@@ -309,7 +309,7 @@ export class WorkspaceService {
       this.current.watcher = 'degraded'
       this.pushRuntimeIssue({
         code: 'watcher-unavailable',
-        message: '自动刷新暂时不可用，可以点击刷新按钮手动更新。',
+        message: 'Auto-refresh is unavailable. Use Refresh to update manually.',
         detail: errorText(error)
       })
     }
@@ -430,14 +430,14 @@ export class WorkspaceService {
       scannedAt: Date.now(),
       fatalError: {
         code: accessError?.code ?? 'WORKSPACE_OPEN_FAILED',
-        message: accessError?.message ?? '无法打开这个文件夹。',
+        message: accessError?.message ?? 'This folder could not be opened.',
         detail
       }
     }
   }
 
   async openWorkspace(inputRoot: string): Promise<WorkspaceSnapshot> {
-    if (this.disposed) throw new ServiceError('APP_CLOSING', '应用正在关闭。')
+    if (this.disposed) throw new ServiceError('APP_CLOSING', 'The app is closing.')
     const root = resolve(inputRoot)
     this.switchEpoch += 1
     this.refreshAgain = false
@@ -618,7 +618,7 @@ export class WorkspaceService {
       if (this.isCurrent(generation, revision)) {
         this.pushRuntimeIssue({
           code: 'indexing-failed',
-          message: '建立搜索索引时遇到问题，可以点击刷新重试。',
+          message: 'Search indexing ran into a problem. Click Refresh to try again.',
           detail: errorText(error)
         })
         this.scheduleEmit()
@@ -644,7 +644,7 @@ export class WorkspaceService {
         sheets: [],
         error: {
           code: 'indexing-failed',
-          message: '工作簿已读取，但暂时无法加入搜索索引。请点击刷新重试。',
+          message: 'The workbook was read, but it could not be added to the search index. Click Refresh to try again.',
           detail: issue.detail ?? issue.message
         }
       }
@@ -685,7 +685,7 @@ export class WorkspaceService {
           sheets: [],
           error: {
             code: 'indexing-failed',
-            message: '工作簿已读取，但暂时无法加入搜索索引。请点击刷新重试。',
+            message: 'The workbook was read, but it could not be added to the search index. Click Refresh to try again.',
             detail
           }
         }
@@ -762,7 +762,7 @@ export class WorkspaceService {
   }
 
   async refresh(): Promise<WorkspaceSnapshot> {
-    if (this.disposed) throw new ServiceError('APP_CLOSING', '应用正在关闭。')
+    if (this.disposed) throw new ServiceError('APP_CLOSING', 'The app is closing.')
     if (!this.root || this.current.status === 'empty') return this.current
     if (this.refreshPromise) {
       this.refreshAgain = true
@@ -792,29 +792,29 @@ export class WorkspaceService {
   private async findEntry(workbookId: string): Promise<Entry> {
     const entry = this.entries.get(workbookId)
     if (!entry) {
-      throw new ServiceError('WORKBOOK_NOT_FOUND', '这个工作簿已不在当前文件夹中，请刷新后再试。')
+      throw new ServiceError('WORKBOOK_NOT_FOUND', 'This workbook is no longer in the current folder. Refresh and try again.')
     }
     return entry
   }
 
   async getSheetWindow(request: SheetWindowRequest): Promise<SheetWindow> {
     if (!request || typeof request.workbookId !== 'string') {
-      throw new ServiceError('BAD_REQUEST', '预览请求无效。')
+      throw new ServiceError('BAD_REQUEST', 'The preview request was invalid.')
     }
     const entry = await this.findEntry(request.workbookId)
     if (entry.summary.state === 'indexing') {
-      throw new ServiceError('SHEET_NOT_READY', '正在读取这个工作簿，请稍候。')
+      throw new ServiceError('SHEET_NOT_READY', 'This workbook is still being read. Please wait.')
     }
     if (entry.summary.state === 'error') {
       throw new ServiceError(
         'WORKBOOK_UNREADABLE',
-        entry.summary.error?.message ?? '无法读取这个工作簿。',
+        entry.summary.error?.message ?? 'This workbook could not be read.',
         entry.summary.error?.detail ?? null
       )
     }
     const sheet = entry.summary.sheets[request.sheetIndex]
     if (!sheet) {
-      throw new ServiceError('SHEET_NOT_FOUND', '这个子表不存在，可能已被修改。请刷新后再试。')
+      throw new ServiceError('SHEET_NOT_FOUND', 'This sheet no longer exists. It may have been changed. Refresh and try again.')
     }
     if (sheet.rowCount === 0 || sheet.colCount === 0) {
       return {
@@ -850,16 +850,16 @@ export class WorkspaceService {
       )
     } catch (error) {
       if (!this.isCurrent(generation, revision)) {
-        throw new ServiceError('STALE_SNAPSHOT', '工作区刚刚发生了变化，请重试。')
+        throw new ServiceError('STALE_SNAPSHOT', 'The workspace just changed. Please try again.')
       }
       throw new ServiceError(
         'PREVIEW_FAILED',
-        '暂时无法读取这个子表。文件可能已被修改或删除，请刷新后再试。',
+        'This sheet could not be read. The file may have been changed or deleted. Refresh and try again.',
         errorText(error)
       )
     }
     if (!this.isCurrent(generation, revision)) {
-      throw new ServiceError('STALE_SNAPSHOT', '工作区刚刚发生了变化，请重试。')
+      throw new ServiceError('STALE_SNAPSHOT', 'The workspace just changed. Please try again.')
     }
     return {
       cells: (result.cells ?? []).map((cell) => ({
@@ -897,7 +897,7 @@ export class WorkspaceService {
       }
     }
     if (query.length > MAX_QUERY_LENGTH) {
-      throw new ServiceError('QUERY_TOO_LONG', `搜索词不能超过 ${MAX_QUERY_LENGTH} 个字符。`)
+      throw new ServiceError('QUERY_TOO_LONG', `Search terms cannot exceed ${MAX_QUERY_LENGTH} characters.`)
     }
 
     let raw: NativeSearchResponse
@@ -909,12 +909,12 @@ export class WorkspaceService {
       )
     } catch (error) {
       if (!this.isCurrent(generation, revision)) {
-        throw new ServiceError('STALE_SNAPSHOT', '工作区刚刚发生了变化，请重试。')
+        throw new ServiceError('STALE_SNAPSHOT', 'The workspace just changed. Please try again.')
       }
-      throw new ServiceError('SEARCH_FAILED', '搜索暂时不可用，请稍后再试。', errorText(error))
+      throw new ServiceError('SEARCH_FAILED', 'Search is unavailable. Please try again.', errorText(error))
     }
     if (!this.isCurrent(generation, revision)) {
-      throw new ServiceError('STALE_SNAPSHOT', '工作区刚刚发生了变化，请重试。')
+      throw new ServiceError('STALE_SNAPSHOT', 'The workspace just changed. Please try again.')
     }
 
     const order = new Map(this.order.map((id, index) => [id, index]))
@@ -976,7 +976,7 @@ export class WorkspaceService {
     try {
       await access(entry.file.absolutePath)
     } catch {
-      throw new ServiceError('WORKBOOK_NOT_FOUND', '这个工作簿已不在当前文件夹中，请刷新后再试。')
+      throw new ServiceError('WORKBOOK_NOT_FOUND', 'This workbook is no longer in the current folder. Refresh and try again.')
     }
     return entry.file.absolutePath
   }

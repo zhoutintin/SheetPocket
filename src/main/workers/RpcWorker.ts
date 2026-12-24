@@ -52,11 +52,11 @@ export class RpcWorker {
       }
     })
     worker.on('error', (error) => {
-      this.failAll(new RpcError(`${this.label} 发生错误：${error.message}`, error.stack))
+      this.failAll(new RpcError(`${this.label} failed: ${error.message}`, error.stack))
     })
     worker.on('exit', (code) => {
       if (this.disposed) return
-      this.failAll(new RpcError(`${this.label} 意外退出（代码 ${code}）`))
+      this.failAll(new RpcError(`${this.label} exited unexpectedly (code ${code})`))
     })
     return worker
   }
@@ -71,7 +71,7 @@ export class RpcWorker {
 
   call<T>(method: string, params: unknown = {}, timeoutMs = 30_000): Promise<T> {
     if (this.disposed) {
-      return Promise.reject(new RpcError(`${this.label} 已关闭`))
+      return Promise.reject(new RpcError(`${this.label} is closed`))
     }
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
@@ -81,7 +81,7 @@ export class RpcWorker {
               const pending = this.pending.get(id)
               if (!pending) return
               this.pending.delete(id)
-              pending.reject(new RpcError(`${this.label} 响应超时`))
+              pending.reject(new RpcError(`${this.label} timed out`))
               void this.worker.terminate()
             }, timeoutMs)
           : null
@@ -104,7 +104,7 @@ export class RpcWorker {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    this.failAll(new RpcError(`${this.label} 已关闭`))
+    this.failAll(new RpcError(`${this.label} is closed`))
     this.worker.removeAllListeners()
     void this.worker.terminate()
   }
