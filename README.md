@@ -4,16 +4,20 @@ SheetPocket is a local Excel workspace for Windows. Open a folder to browse ever
 
 ![Welcome](docs/screenshots/welcome.png)
 
-## Get started
+## Download
 
 Windows 10 / 11 x64.
+
+[Download SheetPocket 1.0.0](https://github.com/zhoutintin/SheetPocket/releases/download/v1.0.0/SheetPocket-Setup-1.0.0.exe)
+
+[All releases](https://github.com/zhoutintin/SheetPocket/releases)
+
+## Develop
 
 ```powershell
 pnpm install
 pnpm dev
 ```
-
-Build an installer:
 
 ```powershell
 pnpm package
