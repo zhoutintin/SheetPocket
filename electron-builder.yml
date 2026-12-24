@@ -1,0 +1,40 @@
+appId: com.sheetpocket.desktop
+productName: SheetPocket
+copyright: Copyright © 2026 SheetPocket
+asar: false
+directories:
+  output: release-final
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: resources/vcs
+    to: vcs
+  - from: resources/native
+    to: native
+  - from: resources/icon.png
+    to: icon.png
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+win:
+  icon: build/icon.ico
+  executableName: SheetPocket
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: SheetPocket-Setup-${version}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: SheetPocket
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+npmRebuild: false
+buildDependenciesFromSource: false

@@ -1,0 +1,1009 @@
+import { watch, type FSWatcher } from 'node:fs'
+import { access } from 'node:fs/promises'
+import { basename, resolve } from 'node:path'
+import type {
+  IndexProgress,
+  NativeParsedWorkbook,
+  NativePreviewWindow,
+  NativeSearchDoc,
+  NativeSearchHit,
+  NativeSearchResponse,
+  SearchHit,
+  SearchRequest,
+  SearchResponse,
+  SheetSummary,
+  SheetWindow,
+  SheetWindowRequest,
+  UserIssue,
+  WorkbookSummary,
+  WorkspaceCacheFile,
+  WorkspaceSnapshot,
+  WorkspaceStats
+} from '@shared/types'
+import { cellAddress } from '@shared/cells'
+import { ServiceError } from '../errors'
+import type { WorkspaceCacheStore } from '../persistence'
+import { RpcWorker } from '../workers/RpcWorker'
+import { RpcWorkerPool } from '../workers/RpcWorkerPool'
+import { scanWorkspace, type ScannedFile, WorkspaceAccessError } from './scanner'
+
+export const PARSER_VERSION = 'sheetpocket-native-0.1.0'
+const CACHE_VERSION = 2
+const MAX_SEARCH_HITS = 5_000
+const MAX_QUERY_LENGTH = 512
+const EMIT_INTERVAL_MS = 70
+const WATCH_DEBOUNCE_MS = 550
+const CACHE_WRITE_DELAY_MS = 1_500
+
+export interface WorkspaceServiceOptions {
+  cache: WorkspaceCacheStore
+  nativePath: string
+  parseWorkerPath: string
+  searchWorkerPath: string
+  previewWorkerPath: string
+  emitSnapshot: (snapshot: WorkspaceSnapshot) => void
+}
+
+interface Entry {
+  file: ScannedFile
+  summary: WorkbookSummary
+  docs: NativeSearchDoc[] | null
+  processed: boolean
+  indexed: boolean
+}
+
+interface SeedEntry {
+  fingerprint: string
+  summary: WorkbookSummary
+  docs: NativeSearchDoc[] | null
+}
+
+function emptyStats(): WorkspaceStats {
+  return {
+    totalWorkbooks: 0,
+    totalSheets: 0,
+    readyWorkbooks: 0,
+    indexingWorkbooks: 0,
+    failedWorkbooks: 0,
+    skippedDirectories: 0
+  }
+}
+
+function emptyIndex(): IndexProgress {
+  return { state: 'idle', completed: 0, total: 0, docs: 0 }
+}
+
+function emptySnapshot(): WorkspaceSnapshot {
+  return {
+    root: '',
+    name: '',
+    status: 'empty',
+    generation: 0,
+    scannedAt: null,
+    workbooks: [],
+    stats: emptyStats(),
+    index: emptyIndex(),
+    issues: [],
+    watcher: 'off',
+    fatalError: null
+  }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function samePath(a: string, b: string): boolean {
+  const left = resolve(a)
+  const right = resolve(b)
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
+}
+
+function rootName(root: string): string {
+  return basename(root) || root
+}
+
+function normalizedSheets(sheets: SheetSummary[] | undefined): SheetSummary[] {
+  if (!Array.isArray(sheets)) return []
+  return sheets.map((sheet) => ({
+    index: sheet.index,
+    name: sheet.name,
+    visibility: sheet.visibility,
+    kind: sheet.kind,
+    rowCount: sheet.rowCount,
+    colCount: sheet.colCount,
+    firstRow: sheet.firstRow,
+    firstCol: sheet.firstCol,
+    preview: sheet.preview ?? null
+  }))
+}
+
+function normalizedDocs(docs: NativeSearchDoc[] | undefined): NativeSearchDoc[] {
+  if (!Array.isArray(docs)) return []
+  return docs.map((doc) => ({
+    sheetIndex: doc.sheetIndex,
+    row: doc.row,
+    col: doc.col,
+    field: doc.field === 'formula' ? 'formula' : 'value',
+    text: doc.text
+  }))
+}
+
+function friendlyParseIssue(error: unknown): UserIssue {
+  const raw = errorText(error)
+  if (/password|encrypted|encrypt|密码|加密/i.test(raw)) {
+    return {
+      code: 'password-protected',
+      message: '这个工作簿受密码保护，暂时无法读取预览或搜索。',
+      detail: raw
+    }
+  }
+  if (/zip|eocd|invalid|unsupported|format|cannot|无法打开工作簿|无法读取子表/i.test(raw)) {
+    return {
+      code: 'workbook-unreadable',
+      message: '无法读取这个工作簿，它可能已损坏或格式不受支持。',
+      detail: raw
+    }
+  }
+  return {
+    code: 'workbook-unreadable',
+    message: '无法读取这个工作簿。',
+    detail: raw
+  }
+}
+
+function countDiffFiles(stdout: string): number {
+  const trimmed = stdout.trim()
+  if (!trimmed) return 0
+  return trimmed.split(/\r?\n/).filter(Boolean).length
+}
+
+/**
+ * Owns the active folder: recursive scan, native parse/index workers, search,
+ * preview windows, watching and local cache. All file access remains in main.
+ */
+export class WorkspaceService {
+  private current = emptySnapshot()
+  private root = ''
+  private entries = new Map<string, Entry>()
+  private order: string[] = []
+  private generation = 0
+  private openRevision = 0
+  private switchEpoch = 0
+  private currentRevision = 0
+  private skippedDirectories = 0
+  private watcher: FSWatcher | null = null
+  private watcherSuspended = false
+  private watchTimer: NodeJS.Timeout | null = null
+  private cacheTimer: NodeJS.Timeout | null = null
+  private emitTimer: NodeJS.Timeout | null = null
+  private refreshAgain = false
+  private refreshPromise: Promise<void> | null = null
+  private cacheWriteChain: Promise<void> = Promise.resolve()
+  private disposed = false
+  private parserPool: RpcWorkerPool
+  private searchWorker: RpcWorker
+  private previewWorker: RpcWorker
+
+  constructor(private readonly options: WorkspaceServiceOptions) {
+    this.parserPool = new RpcWorkerPool(
+      options.parseWorkerPath,
+      { nativePath: options.nativePath },
+      2,
+      'Excel 解析'
+    )
+    this.searchWorker = new RpcWorker(
+      options.searchWorkerPath,
+      { nativePath: options.nativePath },
+      '搜索索引'
+    )
+    this.previewWorker = new RpcWorker(
+      options.previewWorkerPath,
+      { nativePath: options.nativePath },
+      '表格预览'
+    )
+  }
+
+  getSnapshot(): WorkspaceSnapshot {
+    return this.current
+  }
+
+  get rootPath(): string {
+    return this.root
+  }
+
+  get generationId(): number {
+    return this.generation
+  }
+
+  private isCurrent(generation: number, revision: number): boolean {
+    return !this.disposed && generation === this.generation && revision === this.currentRevision
+  }
+
+  private resetWorkers(): void {
+    this.parserPool.reset()
+    this.searchWorker.dispose()
+    this.previewWorker.dispose()
+    this.searchWorker = new RpcWorker(
+      this.options.searchWorkerPath,
+      { nativePath: this.options.nativePath },
+      '搜索索引'
+    )
+    this.previewWorker = new RpcWorker(
+      this.options.previewWorkerPath,
+      { nativePath: this.options.nativePath },
+      '表格预览'
+    )
+  }
+
+  private clearWatchTimer(): void {
+    if (this.watchTimer) {
+      clearTimeout(this.watchTimer)
+      this.watchTimer = null
+    }
+  }
+
+  private clearCacheTimer(): void {
+    if (this.cacheTimer) {
+      clearTimeout(this.cacheTimer)
+      this.cacheTimer = null
+    }
+  }
+
+  private clearEmitTimer(): void {
+    if (this.emitTimer) {
+      clearTimeout(this.emitTimer)
+      this.emitTimer = null
+    }
+  }
+
+  private stopWatcher(): void {
+    this.clearWatchTimer()
+    if (!this.watcher) return
+    const watcher = this.watcher
+    this.watcher = null
+    watcher.removeAllListeners()
+    try {
+      watcher.close()
+    } catch {
+      // Already closed.
+    }
+  }
+
+  private startWatcher(generation: number, revision: number): void {
+    this.stopWatcher()
+    if (this.watcherSuspended || !this.root) {
+      this.current.watcher = 'off'
+      return
+    }
+    try {
+      const watcher = watch(
+        this.root,
+        { recursive: true, persistent: true, encoding: 'utf8' },
+        (_eventType, filename) => {
+          if (!this.isCurrent(generation, revision) || this.watcherSuspended) return
+          if (typeof filename === 'string' && this.ignoredWatchPath(filename)) return
+          this.scheduleWatchRefresh(generation, revision)
+        }
+      )
+      watcher.on('error', (error) => {
+        if (!this.isCurrent(generation, revision)) return
+        this.current.watcher = 'degraded'
+        this.pushRuntimeIssue({
+          code: 'watcher-unavailable',
+          message: '自动刷新暂时不可用，可以点击刷新按钮手动更新。',
+          detail: errorText(error)
+        })
+        this.scheduleEmit()
+      })
+      watcher.on('close', () => {
+        if (this.watcher === watcher && this.isCurrent(generation, revision) && !this.watcherSuspended) {
+          this.watcher = null
+          this.current.watcher = 'degraded'
+          this.scheduleEmit()
+        }
+      })
+      this.watcher = watcher
+      this.current.watcher = 'watching'
+    } catch (error) {
+      this.current.watcher = 'degraded'
+      this.pushRuntimeIssue({
+        code: 'watcher-unavailable',
+        message: '自动刷新暂时不可用，可以点击刷新按钮手动更新。',
+        detail: errorText(error)
+      })
+    }
+  }
+
+  private ignoredWatchPath(filename: string): boolean {
+    if (filename.includes('~$')) return true
+    return /(^|[\\/])\.(?:git|svn)([\\/]|$)/i.test(filename)
+  }
+
+  private scheduleWatchRefresh(generation: number, revision: number): void {
+    if (this.watcherSuspended) return
+    this.clearWatchTimer()
+    this.watchTimer = setTimeout(() => {
+      this.watchTimer = null
+      if (!this.isCurrent(generation, revision) || this.watcherSuspended) return
+      void this.refresh().catch((error) => {
+        console.warn('[workspace] watch refresh failed:', error)
+      })
+    }, WATCH_DEBOUNCE_MS)
+  }
+
+  private pushRuntimeIssue(issue: UserIssue): void {
+    if (this.current.issues.some((existing) => existing.code === issue.code)) return
+    this.current.issues.push(issue)
+    if (this.current.issues.length > 80) this.current.issues = this.current.issues.slice(0, 80)
+  }
+
+  setWatcherSuspended(suspended: boolean): void {
+    if (this.disposed) return
+    if (this.watcherSuspended === suspended) return
+    this.watcherSuspended = suspended
+    if (suspended) {
+      this.stopWatcher()
+      this.current.watcher = 'off'
+      this.scheduleEmit()
+      return
+    }
+    if (this.root && this.current.status === 'ready') {
+      this.startWatcher(this.generation, this.currentRevision)
+      this.scheduleEmit()
+    }
+  }
+
+  private scheduleEmit(): void {
+    if (this.disposed || this.emitTimer) return
+    this.emitTimer = setTimeout(() => {
+      this.emitTimer = null
+      this.emitNow()
+    }, EMIT_INTERVAL_MS)
+  }
+
+  private emitNow(): void {
+    this.clearEmitTimer()
+    this.syncDerived()
+    this.options.emitSnapshot(this.current)
+  }
+
+  private syncDerived(): void {
+    const workbooks: WorkbookSummary[] = []
+    let ready = 0
+    let indexing = 0
+    let failed = 0
+    let totalSheets = 0
+    let processed = 0
+    let docs = 0
+
+    for (const id of this.order) {
+      const entry = this.entries.get(id)
+      if (!entry) continue
+      const summary = entry.summary
+      workbooks.push(summary)
+      totalSheets += summary.sheets.length
+      if (summary.state === 'ready') ready += 1
+      else if (summary.state === 'error') failed += 1
+      else indexing += 1
+      if (entry.processed) processed += 1
+      if (entry.indexed && entry.docs) docs += entry.docs.length
+    }
+
+    const total = workbooks.length
+    let indexState: IndexProgress['state']
+    if (this.current.status !== 'ready' || total === 0) {
+      indexState = 'idle'
+    } else {
+      indexState = processed >= total ? 'ready' : 'building'
+    }
+
+    this.current.workbooks = workbooks
+    this.current.stats = {
+      totalWorkbooks: total,
+      totalSheets,
+      readyWorkbooks: ready,
+      indexingWorkbooks: indexing,
+      failedWorkbooks: failed,
+      skippedDirectories: this.skippedDirectories
+    }
+    this.current.index = {
+      state: indexState,
+      completed: processed,
+      total,
+      docs
+    }
+  }
+
+  private errorSnapshot(root: string, generation: number, error: unknown): WorkspaceSnapshot {
+    const accessError = error instanceof WorkspaceAccessError ? error : null
+    const detail =
+      accessError?.cause instanceof Error
+        ? accessError.cause.message
+        : errorText(error)
+    return {
+      ...emptySnapshot(),
+      root,
+      name: rootName(root),
+      status: 'error',
+      generation,
+      scannedAt: Date.now(),
+      fatalError: {
+        code: accessError?.code ?? 'WORKSPACE_OPEN_FAILED',
+        message: accessError?.message ?? '无法打开这个文件夹。',
+        detail
+      }
+    }
+  }
+
+  async openWorkspace(inputRoot: string): Promise<WorkspaceSnapshot> {
+    if (this.disposed) throw new ServiceError('APP_CLOSING', '应用正在关闭。')
+    const root = resolve(inputRoot)
+    this.switchEpoch += 1
+    this.refreshAgain = false
+    return this.performOpen(root, { quiet: false, seedEntries: null })
+  }
+
+  private async performOpen(
+    root: string,
+    options: { quiet: boolean; seedEntries: Map<string, Entry> | null }
+  ): Promise<WorkspaceSnapshot> {
+    const revision = ++this.openRevision
+    const generation = ++this.generation
+    this.currentRevision = revision
+    this.root = root
+    this.stopWatcher()
+    this.clearCacheTimer()
+    this.clearEmitTimer()
+    this.parserPool.reset()
+    this.resetWorkers()
+    this.entries = new Map()
+    this.order = []
+    this.skippedDirectories = 0
+
+    if (!options.quiet) {
+      this.current = {
+        ...emptySnapshot(),
+        root,
+        name: rootName(root),
+        status: 'scanning',
+        generation
+      }
+      this.emitNow()
+    }
+
+    // Never let an older cache writer race a workspace switch.
+    await this.cacheWriteChain.catch(() => undefined)
+    if (revision !== this.openRevision) return this.current
+
+    let scan
+    try {
+      scan = await scanWorkspace(root)
+    } catch (error) {
+      if (revision !== this.openRevision) return this.current
+      this.current = this.errorSnapshot(root, generation, error)
+      this.emitNow()
+      return this.current
+    }
+    if (revision !== this.openRevision) return this.current
+
+    let diskCache: WorkspaceCacheFile | null = null
+    if (!options.seedEntries) {
+      const cached = await this.options.cache.read()
+      if (revision !== this.openRevision) return this.current
+      if (cached) {
+        const validCache =
+          cached.version === CACHE_VERSION &&
+          cached.parserVersion === PARSER_VERSION &&
+          samePath(cached.root, root)
+        if (validCache) {
+          diskCache = cached
+        } else {
+          await this.options.cache.clear().catch(() => undefined)
+        }
+      }
+    }
+
+    const oldEntries = options.seedEntries ?? null
+    const diskEntries = new Map<string, SeedEntry>()
+    if (diskCache) {
+      for (const entry of diskCache.entries) {
+        if (
+          entry &&
+          entry.summary &&
+          entry.summary.state === 'ready' &&
+          entry.summary.id &&
+          Array.isArray(entry.docs)
+        ) {
+          diskEntries.set(entry.summary.id, entry)
+        }
+      }
+    }
+
+    const entries = new Map<string, Entry>()
+    for (const file of scan.files) {
+      const seedFromMemory = oldEntries?.get(file.id) ?? null
+      const seed: SeedEntry | null = seedFromMemory
+        ? {
+            fingerprint: seedFromMemory.file.fingerprint,
+            summary: seedFromMemory.summary,
+            docs: seedFromMemory.docs
+          }
+        : diskEntries.get(file.id) ?? null
+      const reusable =
+        seed !== null &&
+        seed.fingerprint === file.fingerprint &&
+        seed.summary.state === 'ready' &&
+        seed.docs !== null
+
+      if (reusable && seed) {
+        entries.set(file.id, {
+          file,
+          summary: {
+            ...seed.summary,
+            name: file.name,
+            relativePath: file.relativePath,
+            directory: file.directory,
+            size: file.size,
+            mtimeMs: file.mtimeMs,
+            state: 'ready',
+            error: null
+          },
+          docs: normalizedDocs(seed.docs ?? undefined),
+          processed: false,
+          indexed: false
+        })
+      } else {
+        entries.set(file.id, {
+          file,
+          summary: {
+            id: file.id,
+            name: file.name,
+            relativePath: file.relativePath,
+            directory: file.directory,
+            size: file.size,
+            mtimeMs: file.mtimeMs,
+            state: 'indexing',
+            sheets: [],
+            error: null
+          },
+          docs: null,
+          processed: false,
+          indexed: false
+        })
+      }
+    }
+
+    this.entries = entries
+    this.order = scan.files.map((file) => file.id)
+    this.skippedDirectories = scan.skippedDirectories
+    this.root = root
+    this.current = {
+      ...emptySnapshot(),
+      root,
+      name: rootName(root),
+      status: 'ready',
+      generation,
+      scannedAt: Date.now(),
+      issues: scan.issues.slice(0, 80),
+      watcher: 'off'
+    }
+    this.syncDerived()
+    this.startWatcher(generation, revision)
+    this.emitNow()
+
+    if (entries.size === 0) {
+      this.scheduleCacheWrite(0)
+    } else {
+      void this.hydrateAndParse(generation, revision)
+    }
+    return this.current
+  }
+
+  private async hydrateAndParse(generation: number, revision: number): Promise<void> {
+    try {
+      const reused: Entry[] = []
+      for (const entry of this.entries.values()) {
+        if (entry.summary.state === 'ready' && entry.docs !== null) {
+          reused.push(entry)
+        } else if (entry.summary.state === 'indexing') {
+          void this.parseEntry(entry, generation, revision)
+        }
+      }
+      for (const entry of reused) {
+        if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
+        await this.indexReusedEntry(entry, generation, revision)
+      }
+    } catch (error) {
+      if (this.isCurrent(generation, revision)) {
+        this.pushRuntimeIssue({
+          code: 'indexing-failed',
+          message: '建立搜索索引时遇到问题，可以点击刷新重试。',
+          detail: errorText(error)
+        })
+        this.scheduleEmit()
+      }
+    }
+  }
+
+  private async indexReusedEntry(entry: Entry, generation: number, revision: number): Promise<void> {
+    try {
+      await this.searchWorker.call(
+        'addWorkbook',
+        { workbookId: entry.file.id, docs: entry.docs ?? [] },
+        60_000
+      )
+      if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
+      this.markProcessed(entry, true)
+    } catch (error) {
+      if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
+      const issue = friendlyParseIssue(error)
+      entry.summary = {
+        ...entry.summary,
+        state: 'error',
+        sheets: [],
+        error: {
+          code: 'indexing-failed',
+          message: '工作簿已读取，但暂时无法加入搜索索引。请点击刷新重试。',
+          detail: issue.detail ?? issue.message
+        }
+      }
+      entry.docs = []
+      this.markProcessed(entry, false)
+    }
+  }
+
+  private async parseEntry(entry: Entry, generation: number, revision: number): Promise<void> {
+    try {
+      const parsed = await this.parserPool.call<NativeParsedWorkbook>(
+        'parseWorkbook',
+        { path: entry.file.absolutePath },
+        180_000
+      )
+      if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
+      const docs = normalizedDocs(parsed.docs)
+      entry.docs = docs
+      entry.summary = {
+        ...entry.summary,
+        state: 'ready',
+        sheets: normalizedSheets(parsed.sheets),
+        error: null
+      }
+      this.scheduleEmit()
+      try {
+        await this.searchWorker.call(
+          'addWorkbook',
+          { workbookId: entry.file.id, docs },
+          60_000
+        )
+      } catch (error) {
+        if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
+        const detail = errorText(error)
+        entry.summary = {
+          ...entry.summary,
+          state: 'error',
+          sheets: [],
+          error: {
+            code: 'indexing-failed',
+            message: '工作簿已读取，但暂时无法加入搜索索引。请点击刷新重试。',
+            detail
+          }
+        }
+        entry.docs = []
+        this.markProcessed(entry, false)
+        return
+      }
+      if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
+      this.markProcessed(entry, true)
+    } catch (error) {
+      if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
+      entry.summary = {
+        ...entry.summary,
+        state: 'error',
+        sheets: [],
+        error: friendlyParseIssue(error)
+      }
+      entry.docs = []
+      this.markProcessed(entry, false)
+    }
+  }
+
+  private markProcessed(entry: Entry, indexed: boolean): void {
+    if (entry.processed) return
+    entry.processed = true
+    entry.indexed = indexed
+    this.syncDerived()
+    this.scheduleEmit()
+    if (this.current.index.state === 'ready') {
+      this.scheduleCacheWrite()
+    }
+  }
+
+  private scheduleCacheWrite(delay = CACHE_WRITE_DELAY_MS): void {
+    if (this.disposed) return
+    this.clearCacheTimer()
+    const revision = this.currentRevision
+    this.cacheTimer = setTimeout(() => {
+      this.cacheTimer = null
+      if (revision !== this.currentRevision) return
+      void this.flushCache()
+    }, delay)
+  }
+
+  private async flushCache(): Promise<void> {
+    if (!this.root || this.current.status !== 'ready') return
+    this.syncDerived()
+    if (this.current.index.state !== 'ready' && this.entries.size > 0) return
+    const root = this.root
+    const entries: NonNullable<WorkspaceCacheFile['entries']> = []
+    for (const entry of this.entries.values()) {
+      if (entry.summary.state === 'ready' && entry.docs) {
+        entries.push({
+          fingerprint: entry.file.fingerprint,
+          summary: entry.summary,
+          docs: entry.docs
+        })
+      }
+    }
+    const payload: WorkspaceCacheFile = {
+      version: CACHE_VERSION,
+      parserVersion: PARSER_VERSION,
+      root,
+      savedAt: Date.now(),
+      entries
+    }
+    const writeJob = this.cacheWriteChain
+      .then(() => this.options.cache.write(payload))
+      .catch((error) => {
+        console.warn('[workspace] cache write failed:', error)
+      })
+    this.cacheWriteChain = writeJob
+    await writeJob
+  }
+
+  async refresh(): Promise<WorkspaceSnapshot> {
+    if (this.disposed) throw new ServiceError('APP_CLOSING', '应用正在关闭。')
+    if (!this.root || this.current.status === 'empty') return this.current
+    if (this.refreshPromise) {
+      this.refreshAgain = true
+      await this.refreshPromise
+      return this.current
+    }
+    const epoch = this.switchEpoch
+    const task = (async () => {
+      do {
+        this.refreshAgain = false
+        if (this.disposed || !this.root || epoch !== this.switchEpoch) break
+        await this.performOpen(this.root, {
+          quiet: true,
+          seedEntries: new Map(this.entries)
+        })
+      } while (this.refreshAgain && !this.disposed && epoch === this.switchEpoch)
+    })()
+    this.refreshPromise = task
+    try {
+      await task
+    } finally {
+      if (this.refreshPromise === task) this.refreshPromise = null
+    }
+    return this.current
+  }
+
+  private async findEntry(workbookId: string): Promise<Entry> {
+    const entry = this.entries.get(workbookId)
+    if (!entry) {
+      throw new ServiceError('WORKBOOK_NOT_FOUND', '这个工作簿已不在当前文件夹中，请刷新后再试。')
+    }
+    return entry
+  }
+
+  async getSheetWindow(request: SheetWindowRequest): Promise<SheetWindow> {
+    if (!request || typeof request.workbookId !== 'string') {
+      throw new ServiceError('BAD_REQUEST', '预览请求无效。')
+    }
+    const entry = await this.findEntry(request.workbookId)
+    if (entry.summary.state === 'indexing') {
+      throw new ServiceError('SHEET_NOT_READY', '正在读取这个工作簿，请稍候。')
+    }
+    if (entry.summary.state === 'error') {
+      throw new ServiceError(
+        'WORKBOOK_UNREADABLE',
+        entry.summary.error?.message ?? '无法读取这个工作簿。',
+        entry.summary.error?.detail ?? null
+      )
+    }
+    const sheet = entry.summary.sheets[request.sheetIndex]
+    if (!sheet) {
+      throw new ServiceError('SHEET_NOT_FOUND', '这个子表不存在，可能已被修改。请刷新后再试。')
+    }
+    if (sheet.rowCount === 0 || sheet.colCount === 0) {
+      return {
+        cells: [],
+        startRow: 1,
+        startCol: 1,
+        totalRows: 0,
+        totalCols: 0
+      }
+    }
+
+    const startRow = Math.max(1, Math.floor(Number(request.startRow) || 1))
+    const startCol = Math.max(1, Math.floor(Number(request.startCol) || 1))
+    const rowCount = Math.min(1000, Math.max(1, Math.floor(Number(request.rowCount) || 120)))
+    const colCount = Math.min(200, Math.max(1, Math.floor(Number(request.colCount) || 40)))
+    const generation = this.generation
+    const revision = this.currentRevision
+
+    let result: NativePreviewWindow
+    try {
+      result = await this.previewWorker.call<NativePreviewWindow>(
+        'window',
+        {
+          path: entry.file.absolutePath,
+          cacheKey: `${entry.file.id}:${entry.file.fingerprint}`,
+          sheetIndex: request.sheetIndex,
+          startRow,
+          startCol,
+          rowCount,
+          colCount
+        },
+        120_000
+      )
+    } catch (error) {
+      if (!this.isCurrent(generation, revision)) {
+        throw new ServiceError('STALE_SNAPSHOT', '工作区刚刚发生了变化，请重试。')
+      }
+      throw new ServiceError(
+        'PREVIEW_FAILED',
+        '暂时无法读取这个子表。文件可能已被修改或删除，请刷新后再试。',
+        errorText(error)
+      )
+    }
+    if (!this.isCurrent(generation, revision)) {
+      throw new ServiceError('STALE_SNAPSHOT', '工作区刚刚发生了变化，请重试。')
+    }
+    return {
+      cells: (result.cells ?? []).map((cell) => ({
+        row: cell.row,
+        col: cell.col,
+        address: cell.address,
+        text: cell.text,
+        valueType: cell.valueType,
+        formula: cell.formula ?? null
+      })),
+      startRow: result.startRow,
+      startCol: result.startCol,
+      totalRows: result.totalRows,
+      totalCols: result.totalCols
+    }
+  }
+
+  async search(request: SearchRequest): Promise<SearchResponse> {
+    const started = performance.now()
+    const query = typeof request?.query === 'string' ? request.query.trim() : ''
+    const generation = this.generation
+    const revision = this.currentRevision
+    const indexComplete = this.current.index.state === 'ready'
+    if (!query) {
+      return {
+        query: '',
+        hits: [],
+        total: 0,
+        truncated: false,
+        nextCursor: null,
+        indexComplete,
+        indexedDocs: 0,
+        generation,
+        tookMs: Math.round(performance.now() - started)
+      }
+    }
+    if (query.length > MAX_QUERY_LENGTH) {
+      throw new ServiceError('QUERY_TOO_LONG', `搜索词不能超过 ${MAX_QUERY_LENGTH} 个字符。`)
+    }
+
+    let raw: NativeSearchResponse
+    try {
+      raw = await this.searchWorker.call<NativeSearchResponse>(
+        'search',
+        { query, maxResults: MAX_SEARCH_HITS },
+        30_000
+      )
+    } catch (error) {
+      if (!this.isCurrent(generation, revision)) {
+        throw new ServiceError('STALE_SNAPSHOT', '工作区刚刚发生了变化，请重试。')
+      }
+      throw new ServiceError('SEARCH_FAILED', '搜索暂时不可用，请稍后再试。', errorText(error))
+    }
+    if (!this.isCurrent(generation, revision)) {
+      throw new ServiceError('STALE_SNAPSHOT', '工作区刚刚发生了变化，请重试。')
+    }
+
+    const order = new Map(this.order.map((id, index) => [id, index]))
+    const enriched: SearchHit[] = []
+    for (const hit of raw.hits) {
+      const entry = this.entries.get(hit.workbookId)
+      const sheet = entry?.summary.sheets[hit.sheetIndex]
+      if (!entry || !sheet) continue
+      enriched.push({
+        workbookId: hit.workbookId,
+        workbookName: entry.summary.name,
+        relativePath: entry.summary.relativePath,
+        sheetIndex: hit.sheetIndex,
+        sheetName: sheet.name,
+        row: hit.row,
+        col: hit.col,
+        address: cellAddress(hit.row, hit.col),
+        field: hit.field === 'formula' ? 'formula' : 'value',
+        before: hit.before,
+        matched: hit.matched,
+        after: hit.after
+      })
+    }
+    enriched.sort((a, b) => {
+      return (
+        (order.get(a.workbookId) ?? Number.MAX_SAFE_INTEGER) -
+          (order.get(b.workbookId) ?? Number.MAX_SAFE_INTEGER) ||
+        a.sheetIndex - b.sheetIndex ||
+        a.row - b.row ||
+        a.col - b.col ||
+        (a.field === 'value' ? 0 : 1) - (b.field === 'value' ? 0 : 1)
+      )
+    })
+
+    const cursor = Math.min(
+      Math.max(0, Math.floor(Number(request.cursor) || 0)),
+      Math.max(enriched.length, 0)
+    )
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(request.limit) || 60)))
+    const page = enriched.slice(cursor, cursor + limit)
+    const nextCursor = cursor + page.length < enriched.length ? cursor + page.length : null
+    const total = Math.max(raw.total, enriched.length)
+
+    return {
+      query,
+      hits: page,
+      total,
+      truncated: raw.truncated || total > enriched.length,
+      nextCursor,
+      indexComplete,
+      indexedDocs: this.current.index.docs,
+      generation,
+      tookMs: Math.round(performance.now() - started)
+    }
+  }
+
+  async revealPath(workbookId: string): Promise<string> {
+    const entry = await this.findEntry(workbookId)
+    try {
+      await access(entry.file.absolutePath)
+    } catch {
+      throw new ServiceError('WORKBOOK_NOT_FOUND', '这个工作簿已不在当前文件夹中，请刷新后再试。')
+    }
+    return entry.file.absolutePath
+  }
+
+  async getNativeVersion(): Promise<string> {
+    try {
+      return await this.parserPool.call<string>('nativeVersion', {}, 5_000)
+    } catch {
+      return 'unavailable'
+    }
+  }
+
+  async dispose(): Promise<void> {
+    if (this.disposed) return
+    this.disposed = true
+    this.stopWatcher()
+    this.clearWatchTimer()
+    this.clearCacheTimer()
+    this.clearEmitTimer()
+    try {
+      await this.flushCache()
+    } catch {
+      // Cache is an optimization; shutdown should never fail because of it.
+    }
+    this.parserPool.dispose()
+    this.searchWorker.dispose()
+    this.previewWorker.dispose()
+    await this.cacheWriteChain.catch(() => undefined)
+  }
+}

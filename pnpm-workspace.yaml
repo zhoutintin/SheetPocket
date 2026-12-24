@@ -1,0 +1,5 @@
+allowBuilds:
+  electron-winstaller: true
+minimumReleaseAgeExclude:
+  - rolldown@1.6.0
+  - vite@8.4.6

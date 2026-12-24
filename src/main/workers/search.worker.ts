@@ -1,0 +1,83 @@
+import { createRequire } from 'node:module'
+import { parentPort, workerData } from 'node:worker_threads'
+import type { NativeAddon } from '../native/nativeAddon'
+import type { NativeSearchDoc } from '@shared/types'
+import type { WorkerCall } from '@shared/workerProtocol'
+import { replyError, replyOk } from './workerServer'
+
+if (!parentPort) {
+  throw new Error('search.worker must run as a worker thread')
+}
+
+const native = createRequire(__filename)((workerData as { nativePath: string }).nativePath) as NativeAddon
+let index = new native.SearchIndex()
+
+parentPort.on('message', (message: WorkerCall) => {
+  try {
+    if (message.method === 'addWorkbook') {
+      const { workbookId, docs } = message.params as {
+        workbookId: string
+        docs: NativeSearchDoc[]
+      }
+      index.addWorkbook(
+        workbookId,
+        docs.map((doc) => ({
+          sheetIndex: doc.sheetIndex,
+          row: doc.row,
+          col: doc.col,
+          field: doc.field === 'formula' ? 'formula' : 'value',
+          text: doc.text
+        }))
+      )
+      parentPort!.postMessage(replyOk(message.id, index.stats()))
+      return
+    }
+    if (message.method === 'removeWorkbook') {
+      const { workbookId } = message.params as { workbookId: string }
+      index.removeWorkbook(workbookId)
+      parentPort!.postMessage(replyOk(message.id, index.stats()))
+      return
+    }
+    if (message.method === 'clear') {
+      index.clear()
+      parentPort!.postMessage(replyOk(message.id, index.stats()))
+      return
+    }
+    if (message.method === 'reset') {
+      index = new native.SearchIndex()
+      parentPort!.postMessage(replyOk(message.id, index.stats()))
+      return
+    }
+    if (message.method === 'stats') {
+      parentPort!.postMessage(replyOk(message.id, index.stats()))
+      return
+    }
+    if (message.method === 'search') {
+      const { query, maxResults } = message.params as { query: string; maxResults?: number }
+      const result = index.search(query, maxResults)
+      parentPort!.postMessage(
+        replyOk(message.id, {
+          query: result.query,
+          hits: result.hits.map((hit) => ({
+            workbookId: hit.workbookId,
+            sheetIndex: hit.sheetIndex,
+            row: hit.row,
+            col: hit.col,
+            field: hit.field === 'formula' ? 'formula' : 'value',
+            before: hit.before,
+            matched: hit.matched,
+            after: hit.after
+          })),
+          total: result.total,
+          truncated: result.truncated,
+          indexedDocs: result.indexedDocs,
+          indexedWorkbooks: result.indexedWorkbooks
+        })
+      )
+      return
+    }
+    throw new Error(`Unknown search worker method: ${message.method}`)
+  } catch (error) {
+    parentPort!.postMessage(replyError(message.id, error))
+  }
+})
