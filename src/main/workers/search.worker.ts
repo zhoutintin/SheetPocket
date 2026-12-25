@@ -1,5 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { parentPort, workerData } from 'node:worker_threads'
+import { gunzipSync } from 'node:zlib'
 import type { NativeAddon } from '../native/nativeAddon'
 import type { NativeSearchDoc } from '@shared/types'
 import type { WorkerCall } from '@shared/workerProtocol'
@@ -15,11 +17,44 @@ let index = new native.SearchIndex()
 parentPort.on('message', (message: WorkerCall) => {
   try {
     if (message.method === 'addWorkbook') {
-      const { workbookId, docs } = message.params as {
+      const { workbookId, docs, indexPath } = message.params as {
         workbookId: string
         docs: NativeSearchDoc[]
+        indexPath?: string
       }
       index.addWorkbook(workbookId, docs)
+      if (indexPath) index.saveWorkbook(workbookId, indexPath)
+      parentPort!.postMessage(replyOk(message.id, index.stats()))
+      return
+    }
+    if (message.method === 'addWorkbooks') {
+      const { workbooks } = message.params as {
+        workbooks: Array<{ workbookId: string; docs: NativeSearchDoc[]; indexPath?: string }>
+      }
+      for (const workbook of workbooks) {
+        index.addWorkbook(workbook.workbookId, workbook.docs)
+        if (workbook.indexPath) index.saveWorkbook(workbook.workbookId, workbook.indexPath)
+      }
+      parentPort!.postMessage(replyOk(message.id, index.stats()))
+      return
+    }
+    if (message.method === 'addCachedWorkbooks') {
+      const { workbooks } = message.params as {
+        workbooks: Array<{ workbookId: string; shardPath: string; indexPath?: string }>
+      }
+      for (const workbook of workbooks) {
+        if (workbook.indexPath && existsSync(workbook.indexPath)) {
+          try {
+            index.loadWorkbook(workbook.workbookId, workbook.indexPath)
+            continue
+          } catch {
+            // Fall through and rebuild from the docs shard.
+          }
+        }
+        const docs = JSON.parse(gunzipSync(readFileSync(workbook.shardPath)).toString('utf8')) as NativeSearchDoc[]
+        index.addWorkbook(workbook.workbookId, Array.isArray(docs) ? docs : [])
+        if (workbook.indexPath) index.saveWorkbook(workbook.workbookId, workbook.indexPath)
+      }
       parentPort!.postMessage(replyOk(message.id, index.stats()))
       return
     }

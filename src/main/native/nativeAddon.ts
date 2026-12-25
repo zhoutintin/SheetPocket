@@ -23,6 +23,8 @@ export interface NativeSearchStats {
 
 export interface NativeSearchIndex {
   addWorkbook(workbookId: string, docs: NativeSearchDoc[]): void
+  saveWorkbook(workbookId: string, path: string): void
+  loadWorkbook(workbookId: string, path: string): void
   removeWorkbook(workbookId: string): void
   clear(): void
   stats(): NativeSearchStats

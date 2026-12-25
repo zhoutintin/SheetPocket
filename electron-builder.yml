@@ -30,13 +30,24 @@ win:
         - x64
   artifactName: SheetPocket-Setup-${version}.${ext}
 nsis:
-  oneClick: true
+  oneClick: false
   perMachine: false
   allowElevation: true
-  createDesktopShortcut: always
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: SheetPocket
   runAfterFinish: true
   deleteAppDataOnUninstall: false
+  installerLanguages:
+    - zh_CN
+  language: "2052"
+  displayLanguageSelector: false
+  installerIcon: icon.ico
+  uninstallerIcon: icon.ico
+  installerHeader: installerHeader.bmp
+  installerSidebar: installerSidebar.bmp
+  include: installer.nsh
+  menuCategory: false
 npmRebuild: false
 buildDependenciesFromSource: false

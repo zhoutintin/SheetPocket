@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
-import { GitBranch, History, Search, X } from 'lucide-react'
+import { GitBranch, History, Search, Settings, X } from 'lucide-react'
 import type { VcsDetection, WorkspaceSnapshot } from '@shared/types'
+import { useI18n } from '../i18n'
 import { BrandMark } from './BrandMark'
 
 interface TopBarProps {
@@ -13,6 +14,8 @@ interface TopBarProps {
   showSearch: boolean
   showUpdate: boolean
   onUpdate: () => void
+  settingsOpen: boolean
+  onToggleSettings: () => void
 }
 
 export function TopBar({
@@ -23,13 +26,18 @@ export function TopBar({
   searchEnabled,
   showSearch,
   showUpdate,
-  onUpdate
+  onUpdate,
+  settingsOpen,
+  onToggleSettings
 }: TopBarProps): React.JSX.Element {
+  const { t, localize } = useI18n()
   const targets = detection?.targets ?? []
   const onlyTarget = targets.length === 1 ? targets[0] : null
   const updateLabel = onlyTarget
-    ? `Update ${onlyTarget.kind === 'git' ? 'Git' : 'SVN'}`
-    : 'Update'
+    ? onlyTarget.kind === 'git'
+      ? t('updateGit')
+      : t('updateSvn')
+    : t('update')
   const targetBlocked = onlyTarget?.state === 'blocked'
 
   return (
@@ -53,8 +61,8 @@ export function TopBar({
               }
             }}
             disabled={!searchEnabled}
-            placeholder={searchEnabled ? 'Search all spreadsheet content…' : 'No spreadsheets to search'}
-            aria-label="Search all spreadsheet content"
+            placeholder={searchEnabled ? t('searchPlaceholder') : t('searchDisabled')}
+            aria-label={t('searchAria')}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
@@ -65,8 +73,8 @@ export function TopBar({
             <button
               type="button"
               className="search-clear"
-              aria-label="Clear search"
-              title="Clear search"
+              aria-label={t('clearSearch')}
+              title={t('clearSearch')}
               onClick={() => {
                 onSearchChange('')
                 searchInputRef.current?.focus()
@@ -93,9 +101,9 @@ export function TopBar({
             title={
               onlyTarget
                 ? onlyTarget.state === 'blocked'
-                  ? onlyTarget.blockedReason ?? 'Update unavailable'
-                  : `Update ${onlyTarget.repoRoot}`
-                : 'Detect and update a Git or SVN workspace'
+                  ? localize(onlyTarget.blockedReason) || t('updateUnavailable')
+                  : t('updateRepo', { path: onlyTarget.repoRoot })
+                : t('detectAndUpdate')
             }
           >
             {onlyTarget?.kind === 'svn' ? (
@@ -105,9 +113,18 @@ export function TopBar({
             )}
             <span>{updateLabel}</span>
           </button>
-        ) : (
-          <span className="titlebar-actions-spacer" />
-        )}
+        ) : null}
+        <button
+          type="button"
+          className={`settings-button ${settingsOpen ? 'is-open' : ''}`}
+          aria-label={t('settings')}
+          title={t('settings')}
+          aria-expanded={settingsOpen}
+          aria-haspopup="dialog"
+          onClick={onToggleSettings}
+        >
+          <Settings size={16} aria-hidden="true" />
+        </button>
       </div>
     </header>
   )

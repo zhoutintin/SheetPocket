@@ -132,6 +132,37 @@ describe('performance baseline', () => {
         )
         expect(p95 ?? Infinity).toBeLessThan(150)
         expect(preview.cells.length).toBeGreaterThan(200)
+        await service.dispose()
+
+        let resolveCached: (() => void) | null = null
+        const cachedReady = new Promise<void>((resolvePromise) => {
+          resolveCached = resolvePromise
+        })
+        const cached = new WorkspaceService({
+          cache: new WorkspaceCacheStore(userData),
+          nativePath: join(root, 'resources', 'native', 'sheetpocket_native.node'),
+          parseWorkerPath: join(root, 'out', 'main', 'excel-parse.worker.js'),
+          searchWorkerPath: join(root, 'out', 'main', 'search.worker.js'),
+          previewWorkerPath: join(root, 'out', 'main', 'excel-preview.worker.js'),
+          emitSnapshot: (next: WorkspaceSnapshot) => {
+            if (next.status === 'ready' && next.index.state === 'ready') resolveCached?.()
+          }
+        })
+        try {
+          const cachedStarted = performance.now()
+          await cached.openWorkspace(workspace)
+          await Promise.race([
+            cachedReady,
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('cached indexing did not finish within 90s')), 90_000)
+            )
+          ])
+          const cachedIndexMs = performance.now() - cachedStarted
+          console.log(JSON.stringify({ cachedIndexMs: Math.round(cachedIndexMs) }))
+          expect(cached.getSnapshot().index.docs).toBeGreaterThanOrEqual(50_000)
+        } finally {
+          await cached.dispose()
+        }
       } finally {
         await service.dispose()
       }

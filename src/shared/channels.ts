@@ -12,5 +12,7 @@ export const CHANNELS = {
   vcsCancel: 'vcs:cancel',
   vcsProgress: 'vcs:progress',
   vcsDetection: 'vcs:detection',
-  appInfo: 'app:info'
+  appInfo: 'app:info',
+  settingsGet: 'settings:get',
+  settingsSet: 'settings:set'
 } as const

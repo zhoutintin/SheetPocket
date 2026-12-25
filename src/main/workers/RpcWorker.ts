@@ -26,6 +26,7 @@ export class RpcWorker {
   private readonly pending = new Map<number, PendingCall>()
   private nextId = 1
   private disposed = false
+  private failed = false
 
   constructor(
     private readonly scriptPath: string,
@@ -52,10 +53,12 @@ export class RpcWorker {
       }
     })
     worker.on('error', (error) => {
+      this.failed = true
       this.failAll(new RpcError(`${this.label} failed: ${error.message}`, error.stack))
     })
     worker.on('exit', (code) => {
       if (this.disposed) return
+      this.failed = true
       this.failAll(new RpcError(`${this.label} exited unexpectedly (code ${code})`))
     })
     return worker
@@ -80,9 +83,10 @@ export class RpcWorker {
           ? setTimeout(() => {
               const pending = this.pending.get(id)
               if (!pending) return
-              this.pending.delete(id)
-              pending.reject(new RpcError(`${this.label} timed out`))
-              void this.worker.terminate()
+            this.pending.delete(id)
+            pending.reject(new RpcError(`${this.label} timed out`))
+            this.failed = true
+            void this.worker.terminate()
             }, timeoutMs)
           : null
       this.pending.set(id, {
@@ -107,5 +111,9 @@ export class RpcWorker {
     this.failAll(new RpcError(`${this.label} is closed`))
     this.worker.removeAllListeners()
     void this.worker.terminate()
+  }
+
+  get alive(): boolean {
+    return !this.disposed && !this.failed
   }
 }

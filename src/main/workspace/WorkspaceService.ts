@@ -1,9 +1,10 @@
 import { watch, type FSWatcher } from 'node:fs'
 import { access } from 'node:fs/promises'
+import { cpus } from 'node:os'
 import { basename, resolve } from 'node:path'
 import type {
   IndexProgress,
-  NativeParsedWorkbook,
+  NativeCachedParse,
   NativePreviewWindow,
   NativeSearchDoc,
   NativeSearchHit,
@@ -27,15 +28,31 @@ import { ServiceError } from '../errors'
 import type { WorkspaceCacheStore } from '../persistence'
 import { RpcWorker } from '../workers/RpcWorker'
 import { RpcWorkerPool } from '../workers/RpcWorkerPool'
+import { SearchShardPool } from '../workers/SearchShardPool'
 import { scanWorkspace, type ScannedFile, WorkspaceAccessError } from './scanner'
 
 export const PARSER_VERSION = 'sheetpocket-native-0.1.0'
-const CACHE_VERSION = 2
+const CACHE_VERSION = 3
 const MAX_SEARCH_HITS = 5_000
 const MAX_QUERY_LENGTH = 512
 const EMIT_INTERVAL_MS = 70
 const WATCH_DEBOUNCE_MS = 550
 const CACHE_WRITE_DELAY_MS = 1_500
+const INDEX_BATCH_SIZE = 8
+const INDEX_BATCH_DOCS = 40_000
+
+const LARGE_FILE_BYTES = 20 * 1024 * 1024
+
+function parsePoolSize(): number {
+  return Math.max(4, Math.min(8, cpus().length - 1))
+}
+
+function searchShardCount(requested: number | undefined): number {
+  if (Number.isInteger(requested) && (requested ?? 0) > 0) {
+    return Math.min(8, requested as number)
+  }
+  return Math.max(1, Math.min(4, cpus().length - 1))
+}
 
 export interface WorkspaceServiceOptions {
   cache: WorkspaceCacheStore
@@ -43,6 +60,7 @@ export interface WorkspaceServiceOptions {
   parseWorkerPath: string
   searchWorkerPath: string
   previewWorkerPath: string
+  searchShardCount?: number
   emitSnapshot: (snapshot: WorkspaceSnapshot) => void
 }
 
@@ -50,6 +68,8 @@ interface Entry {
   file: ScannedFile
   summary: WorkbookSummary
   docs: NativeSearchDoc[] | null
+  docCount: number
+  indexAttempts: number
   processed: boolean
   indexed: boolean
 }
@@ -58,6 +78,7 @@ interface SeedEntry {
   fingerprint: string
   summary: WorkbookSummary
   docs: NativeSearchDoc[] | null
+  docCount: number
 }
 
 function emptyStats(): WorkspaceStats {
@@ -182,21 +203,29 @@ export class WorkspaceService {
   private cacheDirty = false
   private disposed = false
   private parserPool: RpcWorkerPool
-  private searchWorker: RpcWorker
+  private searchPool: SearchShardPool
   private previewWorker: RpcWorker
+  private indexQueues: Entry[][] = []
+  private indexPumps: Array<Promise<void> | null> = []
+  private shardRestartCounts: number[] = []
+  private indexSchedulerEpoch = 0
+  private largeParseChain: Promise<void> = Promise.resolve()
 
   constructor(private readonly options: WorkspaceServiceOptions) {
     this.parserPool = new RpcWorkerPool(
       options.parseWorkerPath,
       { nativePath: options.nativePath },
-      2,
+      parsePoolSize(),
       'Excel parser'
     )
-    this.searchWorker = new RpcWorker(
+    this.searchPool = new SearchShardPool(
       options.searchWorkerPath,
       { nativePath: options.nativePath },
-      'Search index'
+      searchShardCount(options.searchShardCount)
     )
+    this.indexQueues = Array.from({ length: this.searchPool.size }, () => [])
+    this.indexPumps = Array.from({ length: this.searchPool.size }, () => null)
+    this.shardRestartCounts = Array.from({ length: this.searchPool.size }, () => 0)
     this.previewWorker = new RpcWorker(
       options.previewWorkerPath,
       { nativePath: options.nativePath },
@@ -222,18 +251,21 @@ export class WorkspaceService {
 
   private resetWorkers(): void {
     this.parserPool.reset()
-    this.searchWorker.dispose()
+    this.searchPool.reset()
     this.previewWorker.dispose()
-    this.searchWorker = new RpcWorker(
-      this.options.searchWorkerPath,
-      { nativePath: this.options.nativePath },
-      'Search index'
-    )
+    this.resetIndexScheduler()
     this.previewWorker = new RpcWorker(
       this.options.previewWorkerPath,
       { nativePath: this.options.nativePath },
       'Sheet preview'
     )
+  }
+
+  private resetIndexScheduler(): void {
+    this.indexSchedulerEpoch += 1
+    this.indexQueues = Array.from({ length: this.searchPool.size }, () => [])
+    this.indexPumps = Array.from({ length: this.searchPool.size }, () => null)
+    this.shardRestartCounts = Array.from({ length: this.searchPool.size }, () => 0)
   }
 
   private clearWatchTimer(): void {
@@ -387,7 +419,7 @@ export class WorkspaceService {
       else if (summary.state === 'error') failed += 1
       else indexing += 1
       if (entry.processed) processed += 1
-      if (entry.indexed && entry.docs) docs += entry.docs.length
+      if (entry.indexed) docs += entry.docCount
     }
 
     const total = workbooks.length
@@ -455,8 +487,8 @@ export class WorkspaceService {
     this.stopWatcher()
     this.clearCacheTimer()
     this.clearEmitTimer()
-    this.parserPool.reset()
     this.resetWorkers()
+    this.largeParseChain = Promise.resolve()
     this.entries = new Map()
     this.order = []
     this.skippedDirectories = 0
@@ -490,11 +522,11 @@ export class WorkspaceService {
 
     let diskCache: WorkspaceCacheFile | null = null
     if (!options.seedEntries) {
-      const cached = await this.options.cache.read()
+      const cached = await this.options.cache.readManifest()
       if (revision !== this.openRevision) return this.current
       if (cached) {
         const validCache =
-          cached.version === CACHE_VERSION &&
+          (cached.version === CACHE_VERSION || cached.version === 2) &&
           cached.parserVersion === PARSER_VERSION &&
           samePath(cached.root, root)
         if (validCache) {
@@ -513,10 +545,14 @@ export class WorkspaceService {
           entry &&
           entry.summary &&
           entry.summary.state === 'ready' &&
-          entry.summary.id &&
-          Array.isArray(entry.docs)
+          entry.summary.id
         ) {
-          diskEntries.set(entry.summary.id, entry)
+          diskEntries.set(entry.summary.id, {
+            fingerprint: entry.fingerprint,
+            summary: entry.summary,
+            docs: entry.docs ?? null,
+            docCount: entry.docCount ?? entry.docs?.length ?? 0
+          })
         }
       }
     }
@@ -528,14 +564,14 @@ export class WorkspaceService {
         ? {
             fingerprint: seedFromMemory.file.fingerprint,
             summary: seedFromMemory.summary,
-            docs: seedFromMemory.docs
+            docs: seedFromMemory.docs,
+            docCount: seedFromMemory.docCount
           }
         : diskEntries.get(file.id) ?? null
       const reusable =
         seed !== null &&
         seed.fingerprint === file.fingerprint &&
-        seed.summary.state === 'ready' &&
-        seed.docs !== null
+        seed.summary.state === 'ready'
 
       if (reusable && seed) {
         entries.set(file.id, {
@@ -550,7 +586,9 @@ export class WorkspaceService {
             state: 'ready',
             error: null
           },
-          docs: normalizedDocs(seed.docs ?? undefined),
+          docs: seed.docs ? normalizedDocs(seed.docs) : null,
+          docCount: seed.docCount,
+          indexAttempts: 0,
           processed: false,
           indexed: false
         })
@@ -569,6 +607,8 @@ export class WorkspaceService {
             error: null
           },
           docs: null,
+          docCount: 0,
+          indexAttempts: 0,
           processed: false,
           indexed: false
         })
@@ -603,17 +643,26 @@ export class WorkspaceService {
 
   private async hydrateAndParse(generation: number, revision: number): Promise<void> {
     try {
-      const reused: Entry[] = []
+      const pending: Entry[] = []
       for (const entry of this.entries.values()) {
-        if (entry.summary.state === 'ready' && entry.docs !== null) {
-          reused.push(entry)
+        if (entry.summary.state === 'ready') {
+          this.enqueueIndex(entry, generation, revision)
         } else if (entry.summary.state === 'indexing') {
-          void this.parseEntry(entry, generation, revision)
+          pending.push(entry)
         }
       }
-      for (const entry of reused) {
-        if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
-        await this.indexReusedEntry(entry, generation, revision)
+      const large = pending
+        .filter((entry) => entry.file.size >= LARGE_FILE_BYTES)
+        .sort((left, right) => right.file.size - left.file.size)
+      const small = pending
+        .filter((entry) => entry.file.size < LARGE_FILE_BYTES)
+        .sort((left, right) => left.file.size - right.file.size)
+      for (const entry of [...large, ...small]) {
+        void this.parseEntry(entry, generation, revision)
+        // Let a large parse start before the many small jobs fill the pool.
+        // It occupies the serialised large-file lane while other workers keep
+        // taking small workbooks.
+        if (entry.file.size >= LARGE_FILE_BYTES) await Promise.resolve()
       }
     } catch (error) {
       if (this.isCurrent(generation, revision)) {
@@ -627,45 +676,191 @@ export class WorkspaceService {
     }
   }
 
-  private async indexReusedEntry(entry: Entry, generation: number, revision: number): Promise<void> {
-    try {
-      await this.searchWorker.call(
-        'addWorkbook',
-        { workbookId: entry.file.id, docs: entry.docs ?? [] },
-        60_000
+  private enqueueIndex(entry: Entry, generation: number, revision: number): void {
+    if (!this.isCurrent(generation, revision)) return
+    const shard = this.searchPool.shardFor(entry.file.id)
+    const queue = this.indexQueues[shard]
+    if (!queue) return
+    queue.push(entry)
+    this.ensureShardPump(shard, generation, revision)
+  }
+
+  private ensureShardPump(shard: number, generation: number, revision: number): void {
+    if (this.indexPumps[shard]) return
+    const epoch = this.indexSchedulerEpoch
+    const pump = this.pumpShard(shard, generation, revision, epoch)
+    this.indexPumps[shard] = pump
+    void pump
+      .finally(() => {
+        if (epoch !== this.indexSchedulerEpoch) return
+        if (this.indexPumps[shard] === pump) this.indexPumps[shard] = null
+        if ((this.indexQueues[shard]?.length ?? 0) > 0 && this.isCurrent(generation, revision)) {
+          this.ensureShardPump(shard, generation, revision)
+        }
+      })
+      .catch(() => undefined)
+  }
+
+  private takeShardBatch(queue: Entry[]): Entry[] {
+    const batch: Entry[] = []
+    let docs = 0
+    while (queue.length > 0 && batch.length < INDEX_BATCH_SIZE) {
+      const next = queue[0]
+      if (!next) break
+      const nextDocs = next.docCount
+      if (batch.length > 0 && docs + nextDocs > INDEX_BATCH_DOCS) break
+      queue.shift()
+      batch.push(next)
+      docs += nextDocs
+    }
+    return batch
+  }
+
+  private async pumpShard(
+    shard: number,
+    generation: number,
+    revision: number,
+    epoch: number
+  ): Promise<void> {
+    while (epoch === this.indexSchedulerEpoch && this.isCurrent(generation, revision)) {
+      const queue = this.indexQueues[shard]
+      if (!queue || queue.length === 0) {
+        this.shardRestartCounts[shard] = 0
+        return
+      }
+      const batch = this.takeShardBatch(queue).filter(
+        (entry) => this.entries.get(entry.file.id) === entry && !entry.processed
       )
-      if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
-      this.markProcessed(entry, true)
-    } catch (error) {
-      if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
-      const issue = friendlyParseIssue(error)
-      // Drop the unusable entry from the on-disk cache on the next write.
-      this.cacheDirty = true
-      entry.summary = {
-        ...entry.summary,
-        state: 'error',
-        sheets: [],
-        error: {
-          code: 'indexing-failed',
-          message: 'The workbook was read, but it could not be added to the search index. Click Refresh to try again.',
-          detail: issue.detail ?? issue.message
+      if (batch.length === 0) continue
+      try {
+        const cached = batch.filter((entry) => entry.docs === null)
+        const fresh = batch.filter((entry) => entry.docs !== null)
+        if (cached.length > 0) {
+          await this.searchPool.addCachedWorkbooksOnShard(
+            shard,
+            cached.map((entry) => ({
+              workbookId: entry.file.id,
+              shardPath: this.options.cache.shardPath(entry.file.id),
+              indexPath: this.options.cache.indexPath(entry.file.id)
+            }))
+          )
+        }
+        if (fresh.length > 0) {
+          await this.searchPool.addWorkbooksOnShard(
+            shard,
+            fresh.map((entry) => ({
+              workbookId: entry.file.id,
+              docs: entry.docs ?? [],
+              indexPath: this.options.cache.indexPath(entry.file.id)
+            }))
+          )
+        }
+        if (!this.isCurrent(generation, revision)) return
+        for (const entry of batch) {
+          if (this.entries.get(entry.file.id) !== entry) continue
+          this.markProcessed(entry, true)
+        }
+      } catch (error) {
+        if (this.searchPool.isShardAlive(shard)) {
+          this.recoverIndexBatch(batch, generation, revision, error)
+        } else {
+          this.recoverIndexShard(shard, generation, revision, error)
         }
       }
-      entry.docs = []
-      this.markProcessed(entry, false)
     }
   }
 
+  private recoverIndexShard(
+    shard: number,
+    generation: number,
+    revision: number,
+    error: unknown
+  ): void {
+    if (!this.isCurrent(generation, revision)) return
+    const entries = [...this.entries.values()].filter(
+      (entry) =>
+        entry.summary.state === 'ready' && this.searchPool.shardFor(entry.file.id) === shard
+    )
+    this.searchPool.restartShard(shard)
+    if ((this.shardRestartCounts[shard] ?? 0) >= 1) {
+      this.indexQueues[shard] = []
+      for (const entry of entries) {
+        this.failIndex(entry, generation, revision, error)
+      }
+      return
+    }
+    this.shardRestartCounts[shard] = (this.shardRestartCounts[shard] ?? 0) + 1
+    for (const entry of entries) {
+      entry.processed = false
+      entry.indexed = false
+    }
+    this.indexQueues[shard] = entries
+    this.syncDerived()
+    this.scheduleEmit()
+  }
+
+  private recoverIndexBatch(
+    batch: Entry[],
+    generation: number,
+    revision: number,
+    error: unknown
+  ): void {
+    if (!this.isCurrent(generation, revision)) return
+    for (const entry of batch) {
+      if (this.entries.get(entry.file.id) !== entry) continue
+      if (entry.indexAttempts >= 1) {
+        this.failIndex(entry, generation, revision, error)
+        continue
+      }
+      entry.indexAttempts += 1
+      entry.docs = null
+      entry.summary = {
+        ...entry.summary,
+        state: 'indexing',
+        sheets: [],
+        error: null
+      }
+      void this.parseEntry(entry, generation, revision)
+    }
+  }
+
+  private failIndex(
+    entry: Entry,
+    generation: number,
+    revision: number,
+    error: unknown
+  ): void {
+    if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
+    const issue = friendlyParseIssue(error)
+    this.cacheDirty = true
+    entry.summary = {
+      ...entry.summary,
+      state: 'error',
+      sheets: [],
+      error: {
+        code: 'indexing-failed',
+        message: 'The workbook was read, but it could not be added to the search index. Click Refresh to try again.',
+        detail: issue.detail ?? issue.message
+      }
+    }
+    entry.docs = []
+    entry.docCount = 0
+    this.markProcessed(entry, false)
+  }
+
   private async parseEntry(entry: Entry, generation: number, revision: number): Promise<void> {
-    try {
-      const parsed = await this.parserPool.call<NativeParsedWorkbook>(
-        'parseWorkbook',
-        { path: entry.file.absolutePath },
+    const run = async (): Promise<void> => {
+      const parsed = await this.parserPool.call<NativeCachedParse>(
+        'parseWorkbookToCache',
+        {
+          path: entry.file.absolutePath,
+          shardPath: this.options.cache.shardPath(entry.file.id)
+        },
         180_000
       )
       if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
-      const docs = normalizedDocs(parsed.docs)
-      entry.docs = docs
+      entry.docs = parsed.docs ? normalizedDocs(parsed.docs) : null
+      entry.docCount = parsed.docCount
       entry.summary = {
         ...entry.summary,
         state: 'ready',
@@ -674,31 +869,25 @@ export class WorkspaceService {
       }
       this.cacheDirty = true
       this.scheduleEmit()
-      try {
-        await this.searchWorker.call(
-          'addWorkbook',
-          { workbookId: entry.file.id, docs },
-          60_000
-        )
-      } catch (error) {
-        if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
-        const detail = errorText(error)
-        entry.summary = {
-          ...entry.summary,
-          state: 'error',
-          sheets: [],
-          error: {
-            code: 'indexing-failed',
-            message: 'The workbook was read, but it could not be added to the search index. Click Refresh to try again.',
-            detail
-          }
+      this.enqueueIndex(entry, generation, revision)
+    }
+
+    try {
+      if (entry.file.size >= LARGE_FILE_BYTES) {
+        const previous = this.largeParseChain
+        let release: () => void = () => undefined
+        this.largeParseChain = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        await previous
+        try {
+          await run()
+        } finally {
+          release()
         }
-        entry.docs = []
-        this.markProcessed(entry, false)
-        return
+      } else {
+        await run()
       }
-      if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
-      this.markProcessed(entry, true)
     } catch (error) {
       if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
       entry.summary = {
@@ -708,6 +897,7 @@ export class WorkspaceService {
         error: friendlyParseIssue(error)
       }
       entry.docs = []
+      entry.docCount = 0
       this.markProcessed(entry, false)
     }
   }
@@ -742,11 +932,12 @@ export class WorkspaceService {
     const root = this.root
     const entries: NonNullable<WorkspaceCacheFile['entries']> = []
     for (const entry of this.entries.values()) {
-      if (entry.summary.state === 'ready' && entry.docs) {
+      if (entry.summary.state === 'ready') {
         entries.push({
           fingerprint: entry.file.fingerprint,
           summary: entry.summary,
-          docs: entry.docs
+          docCount: entry.docCount,
+          ...(entry.docs ? { docs: entry.docs } : {})
         })
       }
     }
@@ -1001,11 +1192,7 @@ export class WorkspaceService {
 
     let raw: NativeSearchResponse
     try {
-      raw = await this.searchWorker.call<NativeSearchResponse>(
-        'search',
-        { query, maxResults: MAX_SEARCH_HITS },
-        30_000
-      )
+      raw = await this.searchPool.search(query, MAX_SEARCH_HITS)
     } catch (error) {
       if (!this.isCurrent(generation, revision)) {
         throw new ServiceError('STALE_SNAPSHOT', 'The workspace just changed. Please try again.')
@@ -1100,8 +1287,11 @@ export class WorkspaceService {
     } catch {
       // Cache is an optimization; shutdown should never fail because of it.
     }
+    this.indexSchedulerEpoch += 1
+    this.indexQueues = []
+    this.indexPumps = []
     this.parserPool.dispose()
-    this.searchWorker.dispose()
+    this.searchPool.dispose()
     this.previewWorker.dispose()
     await this.cacheWriteChain.catch(() => undefined)
   }

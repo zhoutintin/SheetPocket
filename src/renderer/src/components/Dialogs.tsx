@@ -13,7 +13,8 @@ import {
   X
 } from 'lucide-react'
 import type { VcsKind, VcsTarget, VcsUpdateResult } from '@shared/types'
-import { formatNumber, normalizeDisplayText } from '../format'
+import { normalizeDisplayText } from '../format'
+import { useI18n } from '../i18n'
 import type { NoticeState, VcsDialogState } from '../types'
 import { Modal } from './Modal'
 
@@ -34,6 +35,7 @@ function DialogHeader({
   icon?: ReactNode
   dismissible?: boolean
 }): React.JSX.Element {
+  const { t } = useI18n()
   return (
     <div className="dialog-head">
       <div className="dialog-title-row">
@@ -44,8 +46,8 @@ function DialogHeader({
         <button
           type="button"
           className="dialog-close"
-          aria-label="Close dialog"
-          title="Close"
+          aria-label={t('closeDialog')}
+          title={t('close')}
           onClick={onClose}
         >
           <X size={18} aria-hidden="true" />
@@ -60,13 +62,29 @@ function DialogActions({ children }: { children: ReactNode }): React.JSX.Element
 }
 
 function detailBlock(detail?: string | null): React.JSX.Element | null {
+  const { t } = useI18n()
   if (!detail || !detail.trim()) return null
   return (
     <details className="tech-details dialog-details">
-      <summary>Technical details</summary>
+      <summary>{t('technicalDetails')}</summary>
       <pre>{detail}</pre>
     </details>
   )
+}
+
+function localizeNoticeLine(
+  line: string,
+  localize: (text: string | null | undefined) => string
+): string {
+  const split = line.indexOf(': ')
+  if (split > 0) {
+    const name = line.slice(0, split)
+    const message = line.slice(split + 2)
+    return `${name}: ${localize(message)}`
+  }
+  const pathMatch = line.match(/^(.*) \((.*)\)$/)
+  if (pathMatch) return `${localize(pathMatch[1])} (${pathMatch[2]})`
+  return localize(line)
 }
 
 function kindIcon(kind: VcsKind, size = 16): React.JSX.Element {
@@ -77,52 +95,51 @@ function kindIcon(kind: VcsKind, size = 16): React.JSX.Element {
   )
 }
 
-function kindName(kind: VcsKind): string {
-  return kind === 'git' ? 'Git repository' : 'SVN working copy'
-}
-
-function resultPresentation(result: VcsUpdateResult): {
+function resultPresentation(
+  result: VcsUpdateResult,
+  t: ReturnType<typeof useI18n>['t']
+): {
   title: string
   icon: ReactNode
   tone: 'success' | 'warning' | 'danger' | 'neutral'
 } {
   if (result.code === 'conflict') {
     return {
-      title: 'Updated with conflicts',
+      title: t('updatedWithConflicts'),
       icon: <TriangleAlert size={20} aria-hidden="true" />,
       tone: 'warning'
     }
   }
   if (result.code === 'diverged') {
     return {
-      title: 'Local and remote have diverged',
+      title: t('divergedTitle'),
       icon: <TriangleAlert size={20} aria-hidden="true" />,
       tone: 'warning'
     }
   }
   if (result.code === 'blocked') {
     return {
-      title: 'Update paused',
+      title: t('updatePaused'),
       icon: <TriangleAlert size={20} aria-hidden="true" />,
       tone: 'warning'
     }
   }
   if (result.code === 'cancelled') {
     return {
-      title: 'Update cancelled',
+      title: t('updateCancelled'),
       icon: <CircleX size={20} aria-hidden="true" />,
       tone: 'neutral'
     }
   }
   if (result.code === 'busy') {
     return {
-      title: 'An update is already running',
+      title: t('updateRunning'),
       icon: <Info size={20} aria-hidden="true" />,
       tone: 'neutral'
     }
   }
   return {
-    title: 'Update did not finish',
+    title: t('updateDidNotFinish'),
     icon: <CircleX size={20} aria-hidden="true" />,
     tone: 'danger'
   }
@@ -143,18 +160,17 @@ export function VcsDialogs({
   onConfirmScope,
   onCancelUpdate
 }: VcsDialogsProps): React.JSX.Element {
+  const { t, localize } = useI18n()
   if (state.type === 'choice') {
     return (
       <Modal labelledBy="vcs-title" onClose={onClose}>
         <DialogHeader
           titleId="vcs-title"
-          title="Choose what to update"
+          title={t('chooseWhatToUpdate')}
           onClose={onClose}
           icon={<FolderTree size={19} aria-hidden="true" />}
         />
-        <p className="dialog-lead">
-          This folder contains both Git and SVN metadata. Choose one to update.
-        </p>
+        <p className="dialog-lead">{t('bothVcs')}</p>
         <div className="vcs-choice-list">
           {state.targets.map((target) => (
             <button
@@ -165,12 +181,12 @@ export function VcsDialogs({
             >
               <span className="vcs-choice-icon">{kindIcon(target.kind, 18)}</span>
               <span className="vcs-choice-text">
-                <strong>{target.kind === 'git' ? 'Git workspace' : 'SVN working copy'}</strong>
+                <strong>{target.kind === 'git' ? t('gitWorkspace') : t('svnWorkingCopy')}</strong>
                 <span>
                   {target.state === 'blocked'
-                    ? target.blockedReason ?? 'Unavailable'
+                    ? localize(target.blockedReason) || t('unavailable')
                     : target.kind === 'git'
-                      ? `${target.branch ?? 'Current branch'} → ${target.upstream ?? 'No upstream'}`
+                      ? `${target.branch ?? t('currentBranch')} → ${target.upstream ?? t('noUpstream')}`
                       : target.upstream ?? target.repoRoot}
                 </span>
               </span>
@@ -180,7 +196,7 @@ export function VcsDialogs({
         </div>
         <DialogActions>
           <button type="button" className="btn" onClick={onClose} autoFocus>
-            Cancel
+            {t('cancel')}
           </button>
         </DialogActions>
       </Modal>
@@ -193,11 +209,11 @@ export function VcsDialogs({
       <Modal labelledBy="vcs-title" onClose={onClose}>
         <DialogHeader
           titleId="vcs-title"
-          title="Confirm update scope"
+          title={t('confirmScope')}
           onClose={onClose}
           icon={<FolderTree size={19} aria-hidden="true" />}
         />
-        <p className="dialog-lead">{result.message}</p>
+        <p className="dialog-lead">{localize(result.message)}</p>
         <div className="dialog-path">
           <FolderTree size={15} aria-hidden="true" />
           <span title={result.repoRoot ?? ''}>{result.repoRoot}</span>
@@ -213,21 +229,17 @@ export function VcsDialogs({
             )}
           </div>
         )}
-        <p className="dialog-note">
-          {kind === 'git'
-            ? 'Git will only fast-forward. It will not reset or overwrite uncommitted changes.'
-            : 'SVN will keep conflicted files and ask you to resolve them.'}
-        </p>
+        <p className="dialog-note">{kind === 'git' ? t('gitFfNote') : t('svnConflictNote')}</p>
         <DialogActions>
           <button type="button" className="btn" onClick={onClose} autoFocus>
-            Cancel
+            {t('cancel')}
           </button>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => onConfirmScope(kind)}
           >
-            Update entire {kind === 'git' ? 'repository' : 'working copy'}
+            {kind === 'git' ? t('updateEntireRepo') : t('updateEntireCopy')}
           </button>
         </DialogActions>
       </Modal>
@@ -239,11 +251,11 @@ export function VcsDialogs({
       <Modal labelledBy="vcs-title" onClose={onClose} dismissible={false}>
         <DialogHeader
           titleId="vcs-title"
-          title={state.kind === 'git' ? 'Updating Git repository' : 'Updating SVN working copy'}
+          title={state.kind === 'git' ? t('updatingGit') : t('updatingSvn')}
           icon={<LoaderCircle size={19} className="spin" aria-hidden="true" />}
           dismissible={false}
         />
-        <p className="dialog-lead">Syncing with the remote. Please keep this window open.</p>
+        <p className="dialog-lead">{t('syncing')}</p>
         <ol className="update-steps" aria-live="polite">
           {state.logs.map((log, index) => (
             <li
@@ -257,14 +269,14 @@ export function VcsDialogs({
                   <CheckCircle2 size={13} />
                 )}
               </span>
-              <span>{log.message}</span>
+              <span>{localize(log.message)}</span>
             </li>
           ))}
         </ol>
         <DialogActions>
           {state.cancellable ? (
             <>
-              <span className="dialog-caption">You can still stop the remote fetch</span>
+              <span className="dialog-caption">{t('canStopFetch')}</span>
               <button
                 type="button"
                 className="btn btn-quiet-danger"
@@ -277,18 +289,18 @@ export function VcsDialogs({
                 ) : (
                   <Square size={12} aria-hidden="true" />
                 )}
-                {state.cancelling ? 'Stopping…' : 'Stop update'}
+                {state.cancelling ? t('stopping') : t('stopUpdate')}
               </button>
             </>
           ) : (
-            <span className="dialog-caption">Update in progress. Please wait…</span>
+            <span className="dialog-caption">{t('updateInProgress')}</span>
           )}
         </DialogActions>
       </Modal>
     )
   }
 
-  const presentation = resultPresentation(state.result)
+  const presentation = resultPresentation(state.result, t)
   return (
     <Modal labelledBy="vcs-title" onClose={onClose}>
       <DialogHeader
@@ -302,10 +314,10 @@ export function VcsDialogs({
           </span>
         }
       />
-      <p className="dialog-lead">{state.result.message}</p>
+      <p className="dialog-lead">{localize(state.result.message)}</p>
       {state.result.conflicts.length > 0 && (
         <div className="conflict-list">
-          <strong>Conflicted files</strong>
+          <strong>{t('conflictedFiles')}</strong>
           <ul>
             {state.result.conflicts.slice(0, 12).map((conflict) => (
               <li key={conflict} title={conflict}>
@@ -314,16 +326,14 @@ export function VcsDialogs({
             ))}
           </ul>
           {state.result.conflicts.length > 12 && (
-            <span>
-              {state.result.conflicts.length - 12} more files. See technical details.
-            </span>
+            <span>{t('moreFiles', { count: state.result.conflicts.length - 12 })}</span>
           )}
         </div>
       )}
       {detailBlock(state.result.detail)}
       <DialogActions>
         <button type="button" className="btn btn-primary" onClick={onClose} autoFocus>
-          Got it
+          {t('gotIt')}
         </button>
       </DialogActions>
     </Modal>
@@ -337,6 +347,7 @@ export function NoticeDialog({
   notice: NoticeState
   onClose: () => void
 }): React.JSX.Element {
+  const { t, localize } = useI18n()
   const tone = notice.tone ?? 'info'
   return (
     <Modal labelledBy="notice-title" onClose={onClose}>
@@ -354,18 +365,18 @@ export function NoticeDialog({
           </span>
         }
       />
-      <p className="dialog-lead">{notice.message}</p>
+      <p className="dialog-lead">{localize(notice.message)}</p>
       {notice.lines && notice.lines.length > 0 && (
         <ul className="notice-list">
           {notice.lines.map((line) => (
-            <li key={line}>{line}</li>
+            <li key={line}>{localizeNoticeLine(line, localize)}</li>
           ))}
         </ul>
       )}
       {detailBlock(notice.detail)}
       <DialogActions>
         <button type="button" className="btn btn-primary" onClick={onClose} autoFocus>
-          Got it
+          {t('gotIt')}
         </button>
       </DialogActions>
     </Modal>

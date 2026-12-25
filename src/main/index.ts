@@ -9,6 +9,8 @@ import {
   type WindowBounds
 } from './persistence'
 import { CHANNELS } from '@shared/channels'
+import { windowChrome, type AppPreferences, type Theme } from '@shared/prefs'
+import { nativeDialogCopy } from '@shared/userMessages'
 import type { VcsDetection, VcsProgressEvent, WorkspaceSnapshot } from '@shared/types'
 
 app.setName('SheetPocket')
@@ -42,17 +44,33 @@ function rectsIntersect(a: WindowBounds, b: { x: number; y: number; width: numbe
   return overlapWidth >= 120 && overlapHeight >= 80
 }
 
-function initialWindowOptions(saved: WindowBounds | null): Electron.BrowserWindowConstructorOptions {
+function applyWindowTheme(window: BrowserWindow, theme: Theme): void {
+  const chrome = windowChrome(theme)
+  window.setBackgroundColor(chrome.backgroundColor)
+  if (process.platform === 'win32') {
+    window.setTitleBarOverlay({
+      color: chrome.overlayColor,
+      symbolColor: chrome.symbolColor,
+      height: 56
+    })
+  }
+}
+
+function initialWindowOptions(
+  saved: WindowBounds | null,
+  theme: Theme
+): Electron.BrowserWindowConstructorOptions {
   const primary = screen.getPrimaryDisplay().workArea
   const width = Math.max(1000, Math.min(saved?.width ?? 1280, primary.width))
   const height = Math.max(660, Math.min(saved?.height ?? 820, primary.height))
+  const chrome = windowChrome(theme)
   const options: Electron.BrowserWindowConstructorOptions = {
     width,
     height,
     minWidth: 1000,
     minHeight: 660,
     show: false,
-    backgroundColor: '#F5F7F4',
+    backgroundColor: chrome.backgroundColor,
     title: 'SheetPocket',
     useContentSize: true,
     webPreferences: {
@@ -81,8 +99,8 @@ function initialWindowOptions(saved: WindowBounds | null): Electron.BrowserWindo
   if (process.platform === 'win32') {
     options.titleBarStyle = 'hidden'
     options.titleBarOverlay = {
-      color: '#F5F7F4',
-      symbolColor: '#33423A',
+      color: chrome.overlayColor,
+      symbolColor: chrome.symbolColor,
       height: 56
     }
   }
@@ -118,7 +136,7 @@ function scheduleWindowStateSave(): void {
 }
 
 function createWindow(settings: SettingsStore): BrowserWindow {
-  const window = new BrowserWindow(initialWindowOptions(settings.windowBounds))
+  const window = new BrowserWindow(initialWindowOptions(settings.windowBounds, settings.theme))
   if (settings.windowBounds?.maximized) window.maximize()
 
   window.once('ready-to-show', () => {
@@ -134,13 +152,14 @@ function createWindow(settings: SettingsStore): BrowserWindow {
       event.preventDefault()
       if (!closePromptOpen) {
         closePromptOpen = true
+        const copy = nativeDialogCopy(settingsStore?.locale ?? 'en')
         void dialog
           .showMessageBox(window, {
             type: 'info',
-            title: 'Update still running',
-            message: 'An update is still running. Please wait for it to finish before closing.',
-            detail: 'You can return to the window and cancel the remote fetch.',
-            buttons: ['Got it'],
+            title: copy.updateRunningTitle,
+            message: copy.updateRunningMessage,
+            detail: copy.updateRunningDetail,
+            buttons: [copy.gotIt],
             noLink: true
           })
           .finally(() => {
@@ -240,7 +259,14 @@ if (!gotSingleInstanceLock) {
         sendToRenderer(CHANNELS.workspaceState, snapshot),
       onDetection: (detection: VcsDetection) =>
         sendToRenderer(CHANNELS.vcsDetection, detection),
-      onProgress: (event: VcsProgressEvent) => sendToRenderer(CHANNELS.vcsProgress, event)
+      onProgress: (event: VcsProgressEvent) => sendToRenderer(CHANNELS.vcsProgress, event),
+      onPreferencesChanged: (prefs: AppPreferences) => {
+        if (!mainWindow || mainWindow.isDestroyed()) return
+        const window = mainWindow
+        setImmediate(() => {
+          if (!window.isDestroyed()) applyWindowTheme(window, prefs.theme)
+        })
+      }
     })
     registerIpc(controller)
     mainWindow = createWindow(settings)

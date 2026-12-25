@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FolderOpen, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react'
+import type { Locale, Theme } from '@shared/prefs'
 import type {
   SearchHit,
   VcsDetection,
@@ -13,10 +14,13 @@ import { Sidebar } from './components/Sidebar'
 import { WorkbookPane } from './components/WorkbookPane'
 import { Welcome } from './components/Welcome'
 import { VcsDialogs, NoticeDialog } from './components/Dialogs'
+import { SettingsPanel } from './components/SettingsPanel'
 import { Toast } from './components/Toast'
 import { BrandMark } from './components/BrandMark'
 import { formatNumber } from './format'
 import { useDebouncedValue } from './hooks'
+import { applyDocumentLocale, setLocale, useI18n } from './i18n'
+import { cachePreferences, getTheme, setThemeState } from './theme'
 import {
   EMPTY_SEARCH,
   type NoticeState,
@@ -45,8 +49,10 @@ function preferSnapshot(
 }
 
 export default function App(): React.JSX.Element {
+  const { t, localize, locale } = useI18n()
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null)
   const [booted, setBooted] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<PaneView>({ mode: 'overview' })
   const [searchInput, setSearchInput] = useState('')
@@ -109,13 +115,20 @@ export default function App(): React.JSX.Element {
 
     void (async () => {
       try {
+        const prefs = await api.settings.get()
+        if (active && prefs.ok) {
+          setThemeState(prefs.data.theme)
+          setLocale(prefs.data.locale)
+          applyDocumentLocale(prefs.data.locale)
+          cachePreferences(prefs.data.theme, prefs.data.locale)
+        }
         const restored = await api.workspace.restore()
         if (!active) return
         if (restored.ok) {
           setSnapshot((previous) => preferSnapshot(previous, restored.data))
         } else {
           setNotice({
-            title: 'Could not reopen the last workspace',
+            title: t('couldNotReopen'),
             message: restored.error.message,
             detail: restored.error.detail,
             tone: 'warning'
@@ -126,8 +139,8 @@ export default function App(): React.JSX.Element {
         if (!active) return
         setBooted(true)
         setNotice({
-          title: 'Could not reopen the last workspace',
-          message: 'Something went wrong while starting. Please choose a folder again.',
+          title: t('couldNotReopen'),
+          message: t('startFailed'),
           detail: error instanceof Error ? error.message : String(error),
           tone: 'warning'
         })
@@ -270,7 +283,7 @@ export default function App(): React.JSX.Element {
                   loadingMore: false,
                   error: {
                     code: 'SEARCH_FAILED',
-                    message: 'Search is unavailable. Please try again.',
+                    message: t('searchUnavailableRetry'),
                     detail: reason instanceof Error ? reason.message : String(reason)
                   }
                 }
@@ -345,7 +358,7 @@ export default function App(): React.JSX.Element {
     const result = await api.search.query({ query, cursor, limit: 50 })
     if (!result.ok) {
       setSearchState((previous) => ({ ...previous, loadingMore: false }))
-      showToast(result.error.message, 'error')
+      showToast(localize(result.error.message), 'error')
       return
     }
     setSearchState((previous) => {
@@ -379,7 +392,7 @@ export default function App(): React.JSX.Element {
     if (hasActiveUpdate) return
     const result = await api.workspace.choose()
     if (!result.ok) {
-      showToast(result.error.message, 'error')
+      showToast(localize(result.error.message), 'error')
     }
   }
 
@@ -388,9 +401,9 @@ export default function App(): React.JSX.Element {
     setRefreshing(true)
     try {
       const result = await api.workspace.refresh()
-      if (!result.ok) showToast(result.error.message, 'error')
+      if (!result.ok) showToast(localize(result.error.message), 'error')
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Refresh did not finish.', 'error')
+      showToast(error instanceof Error ? error.message : t('refreshDidNotFinish'), 'error')
     } finally {
       setRefreshing(false)
     }
@@ -398,7 +411,7 @@ export default function App(): React.JSX.Element {
 
   async function handleRevealWorkbook(workbookId: string): Promise<void> {
     const result = await api.workbook.reveal(workbookId)
-    if (!result.ok) showToast(result.error.message, 'error')
+    if (!result.ok) showToast(localize(result.error.message), 'error')
   }
 
   function handleSelectWorkbook(id: string): void {
@@ -437,7 +450,7 @@ export default function App(): React.JSX.Element {
 
   function handleOpenHit(hit: SearchHit): void {
     if (!snapshot?.workbooks.some((workbook) => workbook.id === hit.workbookId)) {
-      showToast('This result is out of date. Please search again.', 'info')
+      showToast(t('resultOutOfDate'), 'info')
       setSearchNonce((value) => value + 1)
       return
     }
@@ -458,10 +471,10 @@ export default function App(): React.JSX.Element {
     const failed = snapshot.workbooks.filter((workbook) => workbook.state === 'error')
     const lines = [
       ...snapshot.issues.map((issue) =>
-        issue.path ? `${issue.message} (${issue.path})` : issue.message
+        issue.path ? `${localize(issue.message)} (${issue.path})` : localize(issue.message)
       ),
       ...failed.map(
-        (workbook) => `${workbook.name}: ${workbook.error?.message ?? 'Unreadable'}`
+        (workbook) => `${workbook.name}: ${localize(workbook.error?.message) || t('unreadable')}`
       )
     ]
     const technical = [
@@ -469,8 +482,11 @@ export default function App(): React.JSX.Element {
       ...failed.map((workbook) => workbook.error?.detail).filter(Boolean)
     ].join('\n\n')
     setNotice({
-      title: 'Folder notices',
-      message: `${formatNumber(lines.length)} item${lines.length === 1 ? '' : 's'} were skipped or could not be read. Other workbooks are unaffected.`,
+      title: t('folderNotices'),
+      message:
+        lines.length === 1
+          ? t('skippedItems', { count: formatNumber(lines.length) })
+          : t('skippedItemsPlural', { count: formatNumber(lines.length) }),
       lines: lines.slice(0, 20),
       detail: technical || null,
       tone: 'warning'
@@ -482,8 +498,8 @@ export default function App(): React.JSX.Element {
     const result = await api.vcs.detect()
     if (!result.ok) {
       setNotice({
-        title: 'Could not detect version control',
-        message: result.error.message,
+        title: t('couldNotDetect'),
+        message: localize(result.error.message),
         detail: result.error.detail,
         tone: 'warning'
       })
@@ -501,20 +517,17 @@ export default function App(): React.JSX.Element {
     if (targets.length === 0) {
       if (detected.problems.length > 0) {
         setNotice({
-          title: 'Update unavailable',
-          message: 'Something went wrong while detecting version control.',
-          lines: detected.problems.map((problem) => problem.message),
+          title: t('updateUnavailable'),
+          message: t('detectFailed'),
+          lines: detected.problems.map((problem) => localize(problem.message)),
           detail: detected.problems.map((problem) => problem.detail).filter(Boolean).join('\n\n'),
           tone: 'warning'
         })
       } else {
         setNotice({
-          title: 'This folder is not a version-controlled workspace',
-          message:
-            'SheetPocket can update an existing Git clone or SVN working copy. Prepare the workspace with the original client, then come back and click Update.',
-          detail: detected.runtimes.git.available
-            ? null
-            : 'Git is not installed on this computer.',
+          title: t('notVcsWorkspace'),
+          message: t('notVcsLead'),
+          detail: detected.runtimes.git.available ? null : t('gitNotInstalled'),
           tone: 'info'
         })
       }
@@ -531,8 +544,8 @@ export default function App(): React.JSX.Element {
     if (target.state === 'blocked') {
       setVcsDialog(null)
       setNotice({
-        title: 'Update is not available yet',
-        message: target.blockedReason ?? 'The update conditions are not met.',
+        title: t('updateNotAvailableYet'),
+        message: localize(target.blockedReason) || t('conditionsNotMet'),
         detail: target.blockedDetail,
         tone: 'warning'
       })
@@ -546,7 +559,7 @@ export default function App(): React.JSX.Element {
     setVcsDialog({
       type: 'running',
       kind,
-      logs: [{ phase: 'preflight', message: 'Checking the workspace and repository…' }],
+      logs: [{ phase: 'preflight', message: t('checkingWorkspace') }],
       cancellable: true,
       cancelling: false
     })
@@ -556,8 +569,8 @@ export default function App(): React.JSX.Element {
       if (!response.ok) {
         setVcsDialog(null)
         setNotice({
-          title: 'Update could not start',
-          message: response.error.message,
+          title: t('updateCouldNotStart'),
+          message: localize(response.error.message),
           detail: response.error.detail,
           tone: 'warning'
         })
@@ -567,8 +580,8 @@ export default function App(): React.JSX.Element {
     } catch (error) {
       setVcsDialog(null)
       setNotice({
-        title: 'Update could not start',
-        message: 'The update service failed. Please try again.',
+        title: t('updateCouldNotStart'),
+        message: t('updateServiceFailed'),
         detail: error instanceof Error ? error.message : String(error),
         tone: 'warning'
       })
@@ -581,12 +594,12 @@ export default function App(): React.JSX.Element {
     }
     if (result.ok) {
       setVcsDialog(null)
-      showToast(result.message, result.code === 'ahead' ? 'info' : 'success', 5200)
+      showToast(localize(result.message), result.code === 'ahead' ? 'info' : 'success', 5200)
       return
     }
     if (result.code === 'cancelled' || result.code === 'busy') {
       setVcsDialog(null)
-      showToast(result.message, result.code === 'busy' ? 'info' : 'info', 4200)
+      showToast(localize(result.message), result.code === 'busy' ? 'info' : 'info', 4200)
       return
     }
     setVcsDialog({ type: 'result', kind, result })
@@ -603,9 +616,19 @@ export default function App(): React.JSX.Element {
           ? { ...previous, cancelling: false, cancellable: false }
           : previous
       )
-      showToast('The update is already writing files and cannot be stopped.', 'info')
+      showToast(t('cannotStopUpdate'), 'info')
     }
   }
+
+  const persistPreferences = useCallback(async (nextTheme: Theme, nextLocale: Locale) => {
+    setThemeState(nextTheme)
+    setLocale(nextLocale)
+    applyDocumentLocale(nextLocale)
+    cachePreferences(nextTheme, nextLocale)
+    window.requestAnimationFrame(() => {
+      void api.settings.set({ theme: nextTheme, locale: nextLocale }).catch(() => undefined)
+    })
+  }, [])
 
   const showSearch = snapshot?.status === 'ready'
   const showWorkspace = snapshot?.status === 'ready'
@@ -623,14 +646,24 @@ export default function App(): React.JSX.Element {
         showSearch={showSearch}
         showUpdate={showWorkspace}
         onUpdate={() => void handleUpdateClick()}
+        settingsOpen={settingsOpen}
+        onToggleSettings={() => setSettingsOpen((open) => !open)}
       />
+      {settingsOpen && (
+        <SettingsPanel
+          locale={locale}
+          onThemeChange={(next) => void persistPreferences(next, locale)}
+          onLocaleChange={(next) => void persistPreferences(getTheme(), next)}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
 
       {!booted ? (
         <main className="boot-screen" aria-busy="true">
           <BrandMark size={58} />
           <span className="boot-status">
             <LoaderCircle size={17} className="spin" aria-hidden="true" />
-            Preparing your spreadsheets…
+            {t('preparing')}
           </span>
         </main>
       ) : !snapshot || snapshot.status === 'empty' ? (
@@ -641,8 +674,8 @@ export default function App(): React.JSX.Element {
             <span className="empty-icon empty-icon-large">
               <LoaderCircle size={26} className="spin" aria-hidden="true" />
             </span>
-            <h1>Scanning {snapshot.name || 'folder'}…</h1>
-            <p>Looking through every Excel workbook and sheet.</p>
+            <h1>{t('scanning', { name: snapshot.name || t('folder') })}</h1>
+            <p>{t('scanningLead')}</p>
             <div className="dialog-path state-path">
               <span title={snapshot.root}>{snapshot.root}</span>
             </div>
@@ -654,8 +687,8 @@ export default function App(): React.JSX.Element {
             <span className="empty-icon empty-icon-large empty-icon-warning">
               <TriangleAlert size={27} aria-hidden="true" />
             </span>
-            <h1>This folder could not be opened</h1>
-            <p>{snapshot.fatalError?.message ?? 'This folder is not accessible.'}</p>
+            <h1>{t('folderError')}</h1>
+            <p>{localize(snapshot.fatalError?.message) || t('folderInaccessible')}</p>
             <div className="dialog-path state-path">
               <span title={snapshot.root}>{snapshot.root}</span>
             </div>
@@ -666,7 +699,7 @@ export default function App(): React.JSX.Element {
                 onClick={() => void handleChoose()}
               >
                 <FolderOpen size={15} aria-hidden="true" />
-                Choose another folder
+                {t('chooseAnother')}
               </button>
               <button
                 type="button"
@@ -679,7 +712,7 @@ export default function App(): React.JSX.Element {
                   className={refreshing ? 'spin' : undefined}
                   aria-hidden="true"
                 />
-                Try again
+                {t('tryAgain')}
               </button>
             </div>
           </div>

@@ -206,17 +206,17 @@ describe('WorkspaceService', () => {
     'writes a reusable cache and rebuilds a deleted one',
     async () => {
       const { workspace, userData } = await copiedFixture()
-      const cachePath = join(userData, 'workspace-cache.json.gz')
+      const cacheManifest = join(userData, 'workspace-cache', 'manifest.json.gz')
       const first = createHarness(userData)
       try {
         await first.service.openWorkspace(workspace)
         await first.waitFor(ready)
         await new Promise((resolvePromise) => setTimeout(resolvePromise, 2_100))
-        expect(existsSync(cachePath)).toBe(true)
+        expect(existsSync(cacheManifest)).toBe(true)
       } finally {
         await first.dispose()
       }
-      expect(existsSync(cachePath)).toBe(true)
+      expect(existsSync(cacheManifest)).toBe(true)
 
       const second = createHarness(userData)
       try {
@@ -231,8 +231,8 @@ describe('WorkspaceService', () => {
         await second.dispose()
       }
 
-      await rm(cachePath, { force: true })
-      await writeFile(cachePath, 'this is not gzip')
+      await rm(join(userData, 'workspace-cache'), { recursive: true, force: true })
+      await writeFile(join(userData, 'workspace-cache.json.gz'), 'this is not gzip')
       const third = createHarness(userData)
       try {
         await third.service.openWorkspace(workspace)

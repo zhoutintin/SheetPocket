@@ -1,5 +1,9 @@
 use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::Path;
 
+use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
 use crate::excel::JsSearchDoc;
@@ -153,6 +157,44 @@ impl SearchIndex {
         }
         workbook_index.docs = indexed;
         self.workbooks.insert(workbook_id, workbook_index);
+    }
+
+    /// Writes one workbook's inverted index so the next open can load it directly.
+    #[napi]
+    pub fn save_workbook(&self, workbook_id: String, path: String) -> Result<()> {
+        let workbook = self
+            .workbooks
+            .get(&workbook_id)
+            .ok_or_else(|| Error::from_reason(format!("Workbook {workbook_id} is not indexed")))?;
+        if let Some(parent) = Path::new(&path).parent() {
+            fs::create_dir_all(parent).map_err(|error| Error::from_reason(error.to_string()))?;
+        }
+        let temporary = format!("{path}.{}.tmp", std::process::id());
+        {
+            let file = File::create(&temporary).map_err(|error| Error::from_reason(error.to_string()))?;
+            let mut writer = BufWriter::new(file);
+            write_workbook_index(&mut writer, &workbook_id, workbook)
+                .map_err(|error| Error::from_reason(error.to_string()))?;
+            writer
+                .flush()
+                .map_err(|error| Error::from_reason(error.to_string()))?;
+        }
+        fs::rename(&temporary, &path).map_err(|error| {
+            let _ = fs::remove_file(&temporary);
+            Error::from_reason(error.to_string())
+        })?;
+        Ok(())
+    }
+
+    /// Loads a previously saved workbook index without rebuilding postings.
+    #[napi]
+    pub fn load_workbook(&mut self, workbook_id: String, path: String) -> Result<()> {
+        let file = File::open(&path).map_err(|error| Error::from_reason(error.to_string()))?;
+        let mut reader = BufReader::new(file);
+        let workbook = read_workbook_index(&mut reader, &workbook_id)
+            .map_err(|error| Error::from_reason(error.to_string()))?;
+        self.workbooks.insert(workbook_id, workbook);
+        Ok(())
     }
 
     #[napi]
@@ -329,6 +371,164 @@ fn build_snippet(raw: &str, query_chars: &[char]) -> Option<Snippet> {
     })
 }
 
+const INDEX_MAGIC: &[u8; 4] = b"SPKI";
+const INDEX_FORMAT_VERSION: u32 = 1;
+
+fn write_u32(writer: &mut impl Write, value: u32) -> std::io::Result<()> {
+    writer.write_all(&value.to_le_bytes())
+}
+
+fn write_u64(writer: &mut impl Write, value: u64) -> std::io::Result<()> {
+    writer.write_all(&value.to_le_bytes())
+}
+
+fn write_bytes(writer: &mut impl Write, bytes: &[u8]) -> std::io::Result<()> {
+    write_u32(writer, bytes.len() as u32)?;
+    writer.write_all(bytes)
+}
+
+fn read_u32(reader: &mut impl Read) -> std::io::Result<u32> {
+    let mut buf = [0u8; 4];
+    reader.read_exact(&mut buf)?;
+    Ok(u32::from_le_bytes(buf))
+}
+
+fn read_u64(reader: &mut impl Read) -> std::io::Result<u64> {
+    let mut buf = [0u8; 8];
+    reader.read_exact(&mut buf)?;
+    Ok(u64::from_le_bytes(buf))
+}
+
+fn read_bytes(reader: &mut impl Read) -> std::io::Result<Vec<u8>> {
+    let len = read_u32(reader)? as usize;
+    let mut buf = vec![0u8; len];
+    reader.read_exact(&mut buf)?;
+    Ok(buf)
+}
+
+fn read_string(reader: &mut impl Read) -> std::io::Result<String> {
+    String::from_utf8(read_bytes(reader)?).map_err(|error| {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string())
+    })
+}
+
+fn write_workbook_index(
+    writer: &mut impl Write,
+    workbook_id: &str,
+    workbook: &WorkbookIndex,
+) -> std::io::Result<()> {
+    writer.write_all(INDEX_MAGIC)?;
+    write_u32(writer, INDEX_FORMAT_VERSION)?;
+    write_bytes(writer, workbook_id.as_bytes())?;
+    write_u32(writer, workbook.docs.len() as u32)?;
+    for doc in &workbook.docs {
+        write_u32(writer, doc.sheet_index)?;
+        write_u32(writer, doc.row)?;
+        write_u32(writer, doc.col)?;
+        writer.write_all(&[if doc.field == "formula" { 1 } else { 0 }])?;
+        write_bytes(writer, doc.text.as_bytes())?;
+        write_bytes(writer, doc.normalized.as_bytes())?;
+    }
+    write_u32(writer, workbook.unigrams.len() as u32)?;
+    for (token, postings) in &workbook.unigrams {
+        write_u32(writer, *token as u32)?;
+        write_u32(writer, postings.len() as u32)?;
+        for doc_id in postings {
+            write_u32(writer, *doc_id)?;
+        }
+    }
+    write_u32(writer, workbook.bigrams.len() as u32)?;
+    for (token, postings) in &workbook.bigrams {
+        write_u64(writer, *token)?;
+        write_u32(writer, postings.len() as u32)?;
+        for doc_id in postings {
+            write_u32(writer, *doc_id)?;
+        }
+    }
+    Ok(())
+}
+
+fn read_postings(reader: &mut impl Read, doc_count: u32) -> std::io::Result<Vec<u32>> {
+    let count = read_u32(reader)? as usize;
+    let mut postings = Vec::with_capacity(count);
+    for _ in 0..count {
+        let doc_id = read_u32(reader)?;
+        if doc_id >= doc_count {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "posting refers to a missing document",
+            ));
+        }
+        postings.push(doc_id);
+    }
+    Ok(postings)
+}
+
+fn read_workbook_index(reader: &mut impl Read, workbook_id: &str) -> std::io::Result<WorkbookIndex> {
+    let mut magic = [0u8; 4];
+    reader.read_exact(&mut magic)?;
+    if &magic != INDEX_MAGIC {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "index magic mismatch",
+        ));
+    }
+    let version = read_u32(reader)?;
+    if version != INDEX_FORMAT_VERSION {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "unsupported index format",
+        ));
+    }
+    let stored_id = read_string(reader)?;
+    if stored_id != workbook_id {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "index workbook id mismatch",
+        ));
+    }
+    let doc_count = read_u32(reader)?;
+    let mut docs = Vec::with_capacity(doc_count as usize);
+    for _ in 0..doc_count {
+        let sheet_index = read_u32(reader)?;
+        let row = read_u32(reader)?;
+        let col = read_u32(reader)?;
+        let mut field_byte = [0u8; 1];
+        reader.read_exact(&mut field_byte)?;
+        let field = if field_byte[0] == 1 { "formula" } else { "value" };
+        let text = read_string(reader)?;
+        let normalized = read_string(reader)?;
+        docs.push(IndexedDoc {
+            sheet_index,
+            row,
+            col,
+            field,
+            text,
+            normalized_chars: normalized.chars().collect(),
+            normalized,
+        });
+    }
+    let mut unigrams = HashMap::new();
+    let unigram_count = read_u32(reader)?;
+    for _ in 0..unigram_count {
+        let token = char::from_u32(read_u32(reader)?).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid unigram")
+        })?;
+        unigrams.insert(token, read_postings(reader, doc_count)?);
+    }
+    let mut bigrams = HashMap::new();
+    let bigram_count = read_u32(reader)?;
+    for _ in 0..bigram_count {
+        let token = read_u64(reader)?;
+        bigrams.insert(token, read_postings(reader, doc_count)?);
+    }
+    Ok(WorkbookIndex {
+        docs,
+        unigrams,
+        bigrams,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,5 +597,32 @@ mod tests {
         let response = index.search("   ".to_string(), None);
         assert_eq!(response.total, 0);
         assert!(!response.truncated);
+    }
+
+    #[test]
+    fn saves_and_loads_workbook_index() {
+        let mut index = SearchIndex::new();
+        index.add_workbook(
+            "wb1".to_string(),
+            vec![
+                doc(0, 1, 1, "value", "年度销售报表"),
+                doc(0, 2, 1, "formula", "=SUM(B2:B9)"),
+            ],
+        );
+        let path = std::env::temp_dir().join("sheetpocket-index-roundtrip.idx");
+        index
+            .save_workbook("wb1".to_string(), path.to_string_lossy().into_owned())
+            .unwrap();
+
+        let mut loaded = SearchIndex::new();
+        loaded
+            .load_workbook("wb1".to_string(), path.to_string_lossy().into_owned())
+            .unwrap();
+        let response = loaded.search("销售".to_string(), Some(20));
+        assert_eq!(response.total, 1);
+        assert_eq!(response.hits[0].matched, "销售");
+        let formula = loaded.search("sum(".to_string(), Some(20));
+        assert_eq!(formula.total, 1);
+        let _ = std::fs::remove_file(path);
     }
 }

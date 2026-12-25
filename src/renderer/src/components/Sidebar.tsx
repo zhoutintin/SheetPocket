@@ -19,7 +19,14 @@ import type {
   WorkbookSummary,
   WorkspaceSnapshot
 } from '@shared/types'
-import { formatDirectory, formatNumber, normalizeDisplayText, pluralSheets } from '../format'
+import {
+  formatDirectory,
+  formatNumber,
+  normalizeDisplayText,
+  pluralSheets,
+  pluralWorkbooks
+} from '../format'
+import { useI18n } from '../i18n'
 import type { SearchViewState } from '../types'
 
 interface SidebarProps {
@@ -203,6 +210,7 @@ function SearchResults({
   onLoadMore: () => void
   onRetrySearch: () => void
 }): React.JSX.Element {
+  const { t, localize } = useI18n()
   const replacing = search.query !== query
   const initialLoading = search.phase === 'loading' && search.hits.length === 0
   const pending = replacing || initialLoading
@@ -213,28 +221,28 @@ function SearchResults({
       ? Math.min(100, Math.round((snapshot.index.completed / snapshot.index.total) * 100))
       : 0
 
-  let heading = 'Searching…'
+  let heading = t('searching')
   if (!pending && (search.phase === 'ready' || search.phase === 'loading')) {
     heading =
       search.total > 0
-        ? `${formatNumber(search.total)} ${search.total === 1 ? 'match' : 'matches'}`
-        : 'No matches'
+        ? `${formatNumber(search.total)} ${search.total === 1 ? t('match') : t('matches')}`
+        : t('noMatches')
   } else if (!pending && search.phase === 'error') {
-    heading = 'Search failed'
+    heading = t('searchFailed')
   }
 
   return (
-    <div className="search-results" aria-label="Search results">
+    <div className="search-results" aria-label={t('searchResults')}>
       <div className="search-results-head">
         <span className="results-heading">{heading}</span>
         {search.phase === 'ready' && search.total > 5000 && (
-          <span className="results-note">Showing first 5,000</span>
+          <span className="results-note">{t('showingFirst5000')}</span>
         )}
       </div>
       {building && (
-        <div className="indexing-note" aria-live="polite" title="Search prep runs in the background; browsing stays available.">
+        <div className="indexing-note" aria-live="polite" title={t('searchPrepBackground')}>
           <div className="indexing-note-row">
-            <span>Preparing search index</span>
+            <span>{t('preparingIndex')}</span>
             <span>
               {snapshot.index.completed} / {snapshot.index.total}
             </span>
@@ -263,10 +271,10 @@ function SearchResults({
             <span className="empty-icon">
               <TriangleAlert size={22} aria-hidden="true" />
             </span>
-            <strong>Search is unavailable</strong>
-            <p>{search.error?.message ?? 'Please try again.'}</p>
+            <strong>{t('searchUnavailable')}</strong>
+            <p>{localize(search.error?.message) || t('pleaseTryAgain')}</p>
             <button type="button" className="text-button" onClick={onRetrySearch}>
-              Retry
+              {t('retry')}
             </button>
           </div>
         )}
@@ -276,12 +284,8 @@ function SearchResults({
             <span className="empty-icon">
               <SearchX size={22} aria-hidden="true" />
             </span>
-            <strong>No results for “{query}”</strong>
-            <p>
-              {!search.indexComplete
-                ? 'Indexing is still running. More results will appear shortly.'
-                : 'Try a shorter keyword. Search matches cell values and formulas across every sheet.'}
-            </p>
+            <strong>{t('noResultsFor', { query })}</strong>
+            <p>{!search.indexComplete ? t('indexingStill') : t('tryShorter')}</p>
           </div>
         )}
 
@@ -309,7 +313,7 @@ function SearchResults({
                       <span className="hit-sheet">{hit.sheetName}</span>
                       <span aria-hidden="true">·</span>
                       <span className="hit-address">{hit.address}</span>
-                      {hit.field === 'formula' && <span className="hit-formula">Formula</span>}
+                      {hit.field === 'formula' && <span className="hit-formula">{t('formula')}</span>}
                     </span>
                     <span className="hit-snippet">
                       <span>{normalizeDisplayText(hit.before)}</span>
@@ -330,12 +334,12 @@ function SearchResults({
             disabled={search.loadingMore}
           >
             {search.loadingMore && <LoaderCircle size={14} className="spin" aria-hidden="true" />}
-            {search.loadingMore ? 'Loading…' : 'Show more results'}
+            {search.loadingMore ? t('loading') : t('showMore')}
           </button>
         )}
         {!pending && search.phase === 'ready' && search.truncated && search.nextCursor === null && (
           <p className="results-limit">
-            Too many matches. Only the first 5,000 are shown. Try a more specific keyword.
+            {t('tooManyMatches')}
           </p>
         )}
       </div>
@@ -363,6 +367,7 @@ export function Sidebar({
   onFilterChange,
   filterInputRef
 }: SidebarProps): React.JSX.Element {
+  const { t, localize } = useI18n()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const listRef = useRef<HTMLDivElement>(null)
   const lastScrolledRef = useRef<string | null>(null)
@@ -440,7 +445,7 @@ export function Sidebar({
   }
 
   return (
-    <aside className="sidebar" aria-label="Workspace">
+    <aside className="sidebar" aria-label={t('workspace')}>
       <div className="workspace-head">
         <div className="workspace-title-row">
           <div className="workspace-ident">
@@ -461,8 +466,8 @@ export function Sidebar({
               type="button"
               className="icon-button"
               onClick={onChoose}
-              aria-label="Switch folder"
-              title="Switch folder"
+              aria-label={t('switchFolder')}
+              title={t('switchFolder')}
             >
               <FolderOpen size={16} aria-hidden="true" />
             </button>
@@ -471,8 +476,8 @@ export function Sidebar({
               className="icon-button"
               onClick={onRefresh}
               disabled={refreshing || snapshot.status !== 'ready'}
-              aria-label="Refresh folder"
-              title="Refresh folder"
+              aria-label={t('refreshFolder')}
+              title={t('refreshFolder')}
             >
               <RefreshCw size={15} className={refreshing ? 'spin' : undefined} aria-hidden="true" />
             </button>
@@ -481,15 +486,14 @@ export function Sidebar({
 
         <div className="workspace-meta-row">
           <span>
-            {formatNumber(snapshot.stats.totalWorkbooks)}{' '}
-            {snapshot.stats.totalWorkbooks === 1 ? 'workbook' : 'workbooks'}
+            {pluralWorkbooks(snapshot.stats.totalWorkbooks)}
             <span className="dot-sep">·</span>
             {pluralSheets(snapshot.stats.totalSheets)}
           </span>
           {hasIssues && (
             <button type="button" className="issue-link" onClick={onShowIssues}>
               <TriangleAlert size={12} aria-hidden="true" />
-              Notices
+              {t('notices')}
             </button>
           )}
         </div>
@@ -498,10 +502,10 @@ export function Sidebar({
           <div
             className="index-progress"
             aria-live="polite"
-            title="Search preparation runs in the background; browsing stays available."
+            title={t('indexBackground')}
           >
             <div className="index-progress-row">
-              <span>Preparing search index</span>
+              <span>{t('preparingIndex')}</span>
               <span>
                 {snapshot.index.completed} / {snapshot.index.total}
               </span>
@@ -512,7 +516,7 @@ export function Sidebar({
           </div>
         )}
         {snapshot.watcher === 'degraded' && (
-          <div className="watcher-note">Auto-refresh is unavailable. Use Refresh to update manually.</div>
+          <div className="watcher-note">{localize(t('autoRefreshUnavailable'))}</div>
         )}
       </div>
 
@@ -539,8 +543,8 @@ export function Sidebar({
                   if (filter) onFilterChange('')
                   else event.currentTarget.blur()
                 }}
-                placeholder="Search workbooks or sheets…"
-                aria-label="Search workbooks and sheets"
+                placeholder={t('searchWorkbooks')}
+                aria-label={t('searchWorkbooksAria')}
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="off"
@@ -551,8 +555,8 @@ export function Sidebar({
                 <button
                   type="button"
                   className="tree-search-clear"
-                  aria-label="Clear sheet search"
-                  title="Clear sheet search (Esc)"
+                  aria-label={t('clearSheetSearch')}
+                  title={t('clearSheetSearchTitle')}
                   onClick={() => {
                     onFilterChange('')
                     filterInputRef.current?.focus()
@@ -568,8 +572,7 @@ export function Sidebar({
             </div>
             {filterActive && (
               <div className="tree-search-summary" aria-live="polite">
-                {tree.workbookCount} {tree.workbookCount === 1 ? 'workbook' : 'workbooks'} ·{' '}
-                {pluralSheets(tree.sheetCount)}
+                {pluralWorkbooks(tree.workbookCount)} · {pluralSheets(tree.sheetCount)}
               </div>
             )}
           </div>
@@ -579,16 +582,16 @@ export function Sidebar({
               <span className="empty-icon">
                 <FileSpreadsheet size={22} aria-hidden="true" />
               </span>
-              <strong>No Excel files found</strong>
-              <p>Every subfolder is included in the scan.</p>
+              <strong>{t('noExcel')}</strong>
+              <p>{t('scanIncludes')}</p>
             </div>
           ) : tree.items.length === 0 ? (
             <div className="sidebar-empty tree-empty">
               <span className="empty-icon">
                 <SearchX size={22} aria-hidden="true" />
               </span>
-              <strong>No workbook or sheet matches</strong>
-              <p>Nothing matches “{filter.trim()}”. Try another name or clear the search.</p>
+              <strong>{t('noTreeMatch')}</strong>
+              <p>{t('noTreeMatchLead', { query: filter.trim() })}</p>
               <button
                 type="button"
                 className="text-button"
@@ -597,14 +600,14 @@ export function Sidebar({
                   filterInputRef.current?.focus()
                 }}
               >
-                Clear search
+                {t('clearSearch')}
               </button>
             </div>
           ) : (
             <div
               ref={listRef}
               className="file-list-scroll tree-scroll"
-              aria-label="Workbooks and sheets"
+              aria-label={t('workbooksAndSheets')}
             >
               <div className="file-list-canvas" style={{ height: virtualizer.getTotalSize() }}>
                 {virtualizer.getVirtualItems().map((virtualItem) => {
@@ -662,9 +665,9 @@ export function Sidebar({
                   const selected = workbookActive && activeSheetIndex === null
                   const meta =
                     workbook.state === 'indexing'
-                      ? 'Reading…'
+                      ? t('reading')
                       : workbook.state === 'error'
-                        ? 'Unreadable'
+                        ? t('unreadable')
                         : pluralSheets(item.sheets.length)
                   return (
                     <div
@@ -679,9 +682,13 @@ export function Sidebar({
                             type="button"
                             className="tree-toggle"
                             onClick={() => toggleWorkbook(workbook.id)}
-                            aria-label={`${item.expanded ? 'Collapse' : 'Expand'} ${workbook.name}`}
+                            aria-label={
+                              item.expanded
+                                ? t('collapseNamed', { name: workbook.name })
+                                : t('expandNamed', { name: workbook.name })
+                            }
                             aria-expanded={item.expanded}
-                            title={item.expanded ? 'Collapse sheets' : 'Show sheets'}
+                            title={item.expanded ? t('collapseSheets') : t('showSheets')}
                           >
                             <ChevronRight
                               size={14}

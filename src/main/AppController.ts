@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { dialog } from 'electron'
+import { nativeDialogCopy } from '@shared/userMessages'
+import type { AppPreferences } from '@shared/prefs'
 import type { BrowserWindow } from 'electron'
 import type {
   AppInfo,
@@ -28,6 +30,7 @@ export interface ControllerOptions {
   onSnapshot: (snapshot: WorkspaceSnapshot) => void
   onDetection: (detection: VcsDetection) => void
   onProgress: (event: VcsProgressEvent) => void
+  onPreferencesChanged?: (prefs: AppPreferences) => void
 }
 
 interface ActiveUpdate {
@@ -99,9 +102,10 @@ export class AppController {
       throw new ServiceError('VCS_BUSY', 'Wait for the update to finish before switching folders.')
     }
     const window = this.options.getWindow()
+    const copy = nativeDialogCopy(this.options.settings.locale)
     const result = await dialog.showOpenDialog(window ?? undefined!, {
-      title: 'Choose an Excel folder',
-      buttonLabel: 'Open folder',
+      title: copy.chooseFolderTitle,
+      buttonLabel: copy.chooseFolderButton,
       properties: ['openDirectory', 'dontAddToRecent']
     })
     if (result.canceled || result.filePaths.length === 0) return null
@@ -217,6 +221,16 @@ export class AppController {
     this.activeUpdate.cancellable = false
     this.activeUpdate.abort.abort()
     return true
+  }
+
+  getPreferences(): AppPreferences {
+    return this.options.settings.preferences
+  }
+
+  setPreferences(patch: Partial<AppPreferences>): AppPreferences {
+    const prefs = this.options.settings.setPreferences(patch)
+    this.options.onPreferencesChanged?.(prefs)
+    return prefs
   }
 
   async getAppInfo(): Promise<AppInfo> {

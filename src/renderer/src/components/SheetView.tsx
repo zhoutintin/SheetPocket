@@ -21,6 +21,7 @@ import type {
 import { cellAddress, columnLabel } from '@shared/cells'
 import { formatNumber, normalizeDisplayText } from '../format'
 import { useDebouncedValue } from '../hooks'
+import { useI18n } from '../i18n'
 import type { SearchJump } from '../types'
 
 const ROWS_PER_WINDOW = 200
@@ -82,6 +83,7 @@ export function SheetView({
   seedCol,
   jump
 }: SheetViewProps): React.JSX.Element {
+  const { t, localize } = useI18n()
   const emptySheet = sheet.rowCount === 0 || sheet.colCount === 0
   const dataRowCount = Math.max(0, sheet.rowCount - 1)
 
@@ -212,7 +214,7 @@ export function SheetView({
           query: debouncedSearch,
           error: {
             code: 'SHEET_SEARCH_FAILED',
-            message: 'This sheet could not be searched. Please try again.',
+            message: t('thisSheetCouldNotSearch'),
             detail: reason instanceof Error ? reason.message : String(reason)
           }
         })
@@ -266,7 +268,7 @@ export function SheetView({
         if (cancelled) return
         setError({
           code: 'PREVIEW_FAILED',
-          message: 'This sheet could not be read. Please try again.',
+          message: t('thisSheetCouldNotRead'),
           detail: reason instanceof Error ? reason.message : String(reason)
         })
         setLoading(false)
@@ -464,8 +466,8 @@ export function SheetView({
           <span className="empty-icon">
             <FileSpreadsheet size={24} aria-hidden="true" />
           </span>
-          <strong>This sheet is empty</strong>
-          <p>There are no cells to preview. It still appears in the workbook overview.</p>
+          <strong>{t('emptySheetTitle')}</strong>
+          <p>{t('emptySheetLead')}</p>
         </div>
       </div>
     )
@@ -482,30 +484,34 @@ export function SheetView({
 
   let statusText: string
   if (!filterActive) {
-    statusText = `${formatNumber(dataRowCount)} rows · ${formatNumber(sheet.colCount)} fields`
+    statusText = t('rowsFields', {
+      rows: formatNumber(dataRowCount),
+      fields: formatNumber(sheet.colCount)
+    })
   } else if (filterPhase === 'loading') {
-    statusText = 'Searching…'
+    statusText = t('searching')
   } else if (filterPhase === 'error') {
-    statusText = 'Search failed'
+    statusText = t('searchFailed')
   } else if (currentFilter) {
     const total = Math.max(0, currentFilter.totalRows - 1)
     const shown = formatNumber(currentFilter.rows.length)
     const matched = formatNumber(currentFilter.matchedRows)
     let rowsPart: string
     if (currentFilter.truncated) {
-      rowsPart = `Showing first ${shown} of ${matched} matching rows`
+      rowsPart = t('showingFirstOf', { shown, matched })
     } else if (currentFilter.matchedRows === total) {
-      rowsPart = `Showing all ${formatNumber(total)} rows`
+      rowsPart = t('showingAllRows', { total: formatNumber(total) })
     } else {
-      rowsPart = `Showing ${matched} / ${formatNumber(total)} rows`
+      rowsPart = t('showingMatchedRows', { matched, total: formatNumber(total) })
     }
-    statusText = `${rowsPart} · ${formatNumber(currentFilter.columnCount)} fields`
+    statusText = `${rowsPart} · ${t('fieldsCount', { count: formatNumber(currentFilter.columnCount) })}`
     if (currentFilter.totalColumns > currentFilter.columnCount) {
-      statusText += ` · first ${formatNumber(currentFilter.columnCount)} of ${formatNumber(
-        currentFilter.totalColumns
-      )} columns searched`
+      statusText += ` · ${t('firstColumnsSearched', {
+        shown: formatNumber(currentFilter.columnCount),
+        total: formatNumber(currentFilter.totalColumns)
+      })}`
     }
-    if (activeMatch) statusText += ` · Located ${activeMatch.address}`
+    if (activeMatch) statusText += ` · ${t('located', { address: activeMatch.address })}`
   } else {
     statusText = ''
   }
@@ -516,25 +522,28 @@ export function SheetView({
         <div className="sheet-toolbar-meta">
           <span className="preview-pill">
             <LockKeyhole size={12} aria-hidden="true" />
-            Read-only preview
+            {t('readOnlyPreview')}
           </span>
           <span className="sheet-dimensions">
-            {formatNumber(sheet.rowCount)} rows × {formatNumber(sheet.colCount)} columns
+            {t('rowsCols', {
+              rows: formatNumber(sheet.rowCount),
+              cols: formatNumber(sheet.colCount)
+            })}
           </span>
         </div>
-        <div className="pagers" aria-label="Preview paging">
+        <div className="pagers" aria-label={t('previewPaging')}>
           {showRowPager && (
             <div className="pager">
               <span className="pager-label">
-                Rows {formatNumber(startRow)}–{formatNumber(endRow)}
+                {t('rowsRange', { start: formatNumber(startRow), end: formatNumber(endRow) })}
               </span>
               <button
                 type="button"
                 className="pager-button"
                 onClick={() => goRow(-1)}
                 disabled={!canPreviousRow}
-                aria-label="Previous rows"
-                title="Previous rows"
+                aria-label={t('previousRows')}
+                title={t('previousRows')}
               >
                 <ChevronLeft size={15} aria-hidden="true" />
               </button>
@@ -543,8 +552,8 @@ export function SheetView({
                 className="pager-button"
                 onClick={() => goRow(1)}
                 disabled={!canNextRow}
-                aria-label="Next rows"
-                title="Next rows"
+                aria-label={t('nextRows')}
+                title={t('nextRows')}
               >
                 <ChevronRight size={15} aria-hidden="true" />
               </button>
@@ -553,15 +562,15 @@ export function SheetView({
           {showColPager && (
             <div className="pager">
               <span className="pager-label">
-                Columns {columnLabel(startCol)}–{columnLabel(viewEndCol)}
+                {t('columnsRange', { start: columnLabel(startCol), end: columnLabel(viewEndCol) })}
               </span>
               <button
                 type="button"
                 className="pager-button"
                 onClick={() => goCol(-1)}
                 disabled={!canPreviousCol}
-                aria-label="Previous columns"
-                title="Previous columns"
+                aria-label={t('previousColumns')}
+                title={t('previousColumns')}
               >
                 <ChevronLeft size={15} aria-hidden="true" />
               </button>
@@ -570,8 +579,8 @@ export function SheetView({
                 className="pager-button"
                 onClick={() => goCol(1)}
                 disabled={!canNextCol}
-                aria-label="Next columns"
-                title="Next columns"
+                aria-label={t('nextColumns')}
+                title={t('nextColumns')}
               >
                 <ChevronRight size={15} aria-hidden="true" />
               </button>
@@ -580,10 +589,10 @@ export function SheetView({
         </div>
       </div>
 
-      <div className="sheet-find-bar" role="search" aria-label="Search in this sheet">
+      <div className="sheet-find-bar" role="search" aria-label={t('searchInSheet')}>
         <label className="sheet-find-label" htmlFor="sheet-content-search">
           <Search size={14} aria-hidden="true" />
-          Find in sheet
+          {t('findInSheet')}
         </label>
         <div className={`sheet-find-box ${filterActive ? 'has-value' : ''}`}>
           <input
@@ -603,9 +612,9 @@ export function SheetView({
                 stepMatch(event.shiftKey ? -1 : 1)
               }
             }}
-            placeholder="Search cells in this sheet…"
-            aria-label="Search cells in this sheet"
-            title="Search cells in this sheet (Ctrl F)"
+            placeholder={t('searchCells')}
+            aria-label={t('searchCellsAria')}
+            title={t('searchCellsTitle')}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
@@ -621,26 +630,26 @@ export function SheetView({
           className="sheet-find-clear"
           onClick={clearSearch}
           disabled={!searchText}
-          title="Clear content search"
+          title={t('clearContentSearch')}
         >
-          Clear
+          {t('clear')}
         </button>
         <span className="sheet-find-status" role="status" aria-live="polite">
           {statusText}
         </span>
         {filterReady && matches.length > 1 && (
-          <div className="match-nav" aria-label="Matches in this sheet">
+          <div className="match-nav" aria-label={t('matchesInSheet')}>
             <button
               type="button"
               className="match-button"
               onClick={() => stepMatch(-1)}
               disabled={matches.length < 2}
-              aria-label="Previous match"
-              title="Previous match (Shift+Enter)"
+              aria-label={t('previousMatch')}
+              title={t('previousMatchTitle')}
             >
               <ChevronUp size={14} aria-hidden="true" />
             </button>
-            <span className="match-count" aria-label={`Match ${safeMatchIndex + 1} of ${matches.length}`}>
+            <span className="match-count" aria-label={t('matchOf', { current: safeMatchIndex + 1, total: matches.length })}>
               {safeMatchIndex + 1} / {formatNumber(matches.length)}
             </span>
             <button
@@ -648,8 +657,8 @@ export function SheetView({
               className="match-button"
               onClick={() => stepMatch(1)}
               disabled={matches.length < 2}
-              aria-label="Next match"
-              title="Next match (Enter)"
+              aria-label={t('nextMatch')}
+              title={t('nextMatchTitle')}
             >
               <ChevronDown size={14} aria-hidden="true" />
             </button>
@@ -661,14 +670,14 @@ export function SheetView({
         {!filterActive && loading && (
           <div className="grid-state" role="status" aria-live="polite">
             <LoaderCircle size={20} className="spin" aria-hidden="true" />
-            <span>Loading this page…</span>
+            <span>{t('loadingPage')}</span>
           </div>
         )}
 
         {filterActive && filterPhase === 'loading' && (
           <div className="grid-state" role="status" aria-live="polite">
             <LoaderCircle size={20} className="spin" aria-hidden="true" />
-            <span>Searching this sheet…</span>
+            <span>{t('searchingSheet')}</span>
           </div>
         )}
 
@@ -677,18 +686,18 @@ export function SheetView({
             <span className="empty-icon">
               <TriangleAlert size={22} aria-hidden="true" />
             </span>
-            <strong>This page could not be loaded</strong>
-            <p>{error.message}</p>
+            <strong>{t('pageLoadFailed')}</strong>
+            <p>{localize(error.message)}</p>
             <button
               type="button"
               className="btn"
               onClick={() => setRetryTick((value) => value + 1)}
             >
-              Retry
+              {t('retry')}
             </button>
             {error.detail && (
               <details className="tech-details">
-                <summary>Technical details</summary>
+                <summary>{t('technicalDetails')}</summary>
                 <pre>{error.detail}</pre>
               </details>
             )}
@@ -700,18 +709,18 @@ export function SheetView({
             <span className="empty-icon">
               <TriangleAlert size={22} aria-hidden="true" />
             </span>
-            <strong>This sheet could not be searched</strong>
-            <p>{currentFilterError.message}</p>
+            <strong>{t('sheetSearchFailed')}</strong>
+            <p>{localize(currentFilterError.message)}</p>
             <button
               type="button"
               className="btn"
               onClick={() => setFilterRetryTick((value) => value + 1)}
             >
-              Retry
+              {t('retry')}
             </button>
             {currentFilterError.detail && (
               <details className="tech-details">
-                <summary>Technical details</summary>
+                <summary>{t('technicalDetails')}</summary>
                 <pre>{currentFilterError.detail}</pre>
               </details>
             )}
@@ -723,10 +732,10 @@ export function SheetView({
             <span className="empty-icon">
               <SearchX size={22} aria-hidden="true" />
             </span>
-            <strong>No cells match “{trimmedSearch}”</strong>
-            <p>Try a shorter keyword. Matching rows stay in place while you type.</p>
+            <strong>{t('noCellsMatch', { query: trimmedSearch })}</strong>
+            <p>{t('tryShorterStay')}</p>
             <button type="button" className="btn" onClick={clearSearch}>
-              Clear search
+              {t('clearSearch')}
             </button>
           </div>
         )}
@@ -736,9 +745,9 @@ export function SheetView({
             ref={scrollRef}
             className="grid-scroll"
             tabIndex={0}
-            aria-label={`${sheet.name} read-only preview`}
+            aria-label={t('sheetPreview', { name: sheet.name })}
           >
-            <table className="sheet-table" aria-label={`${sheet.name} cell preview`}>
+            <table className="sheet-table" aria-label={t('cellPreview', { name: sheet.name })}>
               <colgroup>
                 <col style={{ width: 56 }} />
                 {colNumbers.map((col) => (
@@ -768,7 +777,11 @@ export function SheetView({
                         className={classes.join(' ')}
                         key={col}
                         data-address={address}
-                        title={hasFieldName ? `${cell!.text}\n(Column ${columnLabel(col)})` : `Column ${columnLabel(col)}`}
+                        title={
+                          hasFieldName
+                            ? `${cell!.text}\n(${t('columnNamed', { name: columnLabel(col) })})`
+                            : t('columnNamed', { name: columnLabel(col) })
+                        }
                       >
                         <span className="grid-col-name">
                           {filterActive ? (
@@ -811,7 +824,7 @@ export function SheetView({
                       }
                       const title = cell
                         ? cell.formula
-                          ? `${cell.formula}\nDisplayed value: ${cell.text}`
+                          ? `${cell.formula}\n${t('displayedValue', { value: cell.text })}`
                           : cell.text
                         : undefined
                       return (
@@ -832,7 +845,7 @@ export function SheetView({
                             )}
                           </span>
                           {cell?.formula && (
-                            <span className="formula-mark" aria-label="Contains formula">
+                            <span className="formula-mark" aria-label={t('containsFormula')}>
                               ƒ
                             </span>
                           )}
@@ -844,7 +857,7 @@ export function SheetView({
                 {!filterActive && rowNumbers.length === 0 && (
                   <tr>
                     <td className="grid-empty-row" colSpan={colNumbers.length + 1}>
-                      No data rows below the header row.
+                      {t('noDataRows')}
                     </td>
                   </tr>
                 )}

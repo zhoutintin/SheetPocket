@@ -35,6 +35,13 @@ const vcsUpdateSchema = z.object({
 
 const revealSchema = z.object({ workbookId: z.string().min(1).max(200) })
 
+const settingsPatchSchema = z
+  .object({
+    theme: z.enum(['light', 'dark']).optional(),
+    locale: z.enum(['en', 'zh']).optional()
+  })
+  .strict()
+
 function toAppError(error: unknown): AppError {
   if (error instanceof ServiceError) {
     return { code: error.code, message: error.message, detail: error.detail }
@@ -92,4 +99,8 @@ export function registerIpc(controller: AppController): void {
   )
   ipcMain.handle(CHANNELS.vcsCancel, () => settle(() => controller.cancelVcs()))
   ipcMain.handle(CHANNELS.appInfo, () => settle(() => controller.getAppInfo()))
+  ipcMain.handle(CHANNELS.settingsGet, () => settle(() => controller.getPreferences()))
+  ipcMain.handle(CHANNELS.settingsSet, (_event, raw: unknown) =>
+    settle(() => controller.setPreferences(settingsPatchSchema.parse(raw ?? {})))
+  )
 }

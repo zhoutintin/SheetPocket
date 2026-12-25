@@ -20,6 +20,7 @@ import {
   formatNumber,
   visibilityLabel
 } from '../format'
+import { useI18n } from '../i18n'
 import type { PaneView } from '../types'
 import { SheetView } from './SheetView'
 
@@ -36,6 +37,7 @@ interface WorkbookPaneProps {
 }
 
 function SheetBadges({ sheet }: { sheet: SheetSummary }): React.JSX.Element {
+  const { t } = useI18n()
   const hiddenLabel = visibilityLabel(sheet.visibility)
   return (
     <>
@@ -48,24 +50,27 @@ function SheetBadges({ sheet }: { sheet: SheetSummary }): React.JSX.Element {
       {sheet.kind === 'chartsheet' && (
         <span className="sheet-badge sheet-badge-kind">
           <ChartColumn size={11} aria-hidden="true" />
-          Chart
+          {t('chart')}
         </span>
       )}
       {sheet.kind === 'unknown' && (
         <span className="sheet-badge sheet-badge-kind">
           <FileQuestion size={11} aria-hidden="true" />
-          Other
+          {t('other')}
         </span>
       )}
     </>
   )
 }
 
-function summaryText(sheet: SheetSummary): string {
-  if (sheet.kind === 'chartsheet') return 'Chart sheet'
-  if (sheet.kind === 'unknown') return 'Unsupported sheet'
-  if (sheet.rowCount === 0 || sheet.colCount === 0) return 'Empty sheet'
-  return `${formatNumber(sheet.rowCount)} rows × ${formatNumber(sheet.colCount)} columns`
+function summaryText(sheet: SheetSummary, t: ReturnType<typeof useI18n>['t']): string {
+  if (sheet.kind === 'chartsheet') return t('chartSheet')
+  if (sheet.kind === 'unknown') return t('unsupportedSheet')
+  if (sheet.rowCount === 0 || sheet.colCount === 0) return t('emptySheet')
+  return t('rowsCols', {
+    rows: formatNumber(sheet.rowCount),
+    cols: formatNumber(sheet.colCount)
+  })
 }
 
 function Overview({
@@ -75,12 +80,13 @@ function Overview({
   workbook: WorkbookSummary
   onOpenSheet: (sheetIndex: number) => void
 }): React.JSX.Element {
+  const { t } = useI18n()
   return (
     <div className="detail-scroll overview-scroll">
       <div className="overview-heading">
         <div>
-          <h2>Sheets</h2>
-          <p>Listed in workbook order. Open one for a read-only preview.</p>
+          <h2>{t('sheetsTitle')}</h2>
+          <p>{t('sheetsLead')}</p>
         </div>
         <span className="overview-count">{formatNumber(workbook.sheets.length)}</span>
       </div>
@@ -90,8 +96,8 @@ function Overview({
           <span className="empty-icon">
             <FileQuestion size={24} aria-hidden="true" />
           </span>
-          <strong>This workbook has no sheets to show</strong>
-          <p>The file may contain an unsupported structure.</p>
+          <strong>{t('noSheets')}</strong>
+          <p>{t('unsupportedStructure')}</p>
         </div>
       ) : (
         <div className="sheet-card-grid">
@@ -101,7 +107,7 @@ function Overview({
               key={`${workbook.id}:${sheet.index}`}
               className="sheet-card"
               onClick={() => onOpenSheet(sheet.index)}
-              aria-label={`Open sheet ${sheet.name}`}
+              aria-label={t('openSheet', { name: sheet.name })}
             >
               <span className="sheet-card-top">
                 <span className="sheet-card-number">
@@ -117,7 +123,7 @@ function Overview({
                 </span>
                 <SheetBadges sheet={sheet} />
               </span>
-              <span className="sheet-card-meta">{summaryText(sheet)}</span>
+              <span className="sheet-card-meta">{summaryText(sheet, t)}</span>
               <span
                 className={`sheet-card-preview ${
                   sheet.preview ? '' : 'sheet-card-preview-empty'
@@ -126,8 +132,8 @@ function Overview({
                 {sheet.preview
                   ? sheet.preview
                   : sheet.kind === 'chartsheet'
-                    ? 'This chart sheet has no cells to preview.'
-                    : 'No preview'}
+                    ? t('chartNoPreview')
+                    : t('noPreview')}
               </span>
             </button>
           ))}
@@ -148,22 +154,19 @@ function EmptyDetail({
   onRefresh: () => void
   refreshing: boolean
 }): React.JSX.Element {
+  const { t } = useI18n()
   return (
     <div className="detail-empty">
       <span className="empty-icon empty-icon-large">
         <FileSpreadsheet size={28} aria-hidden="true" />
       </span>
-      <h2>{emptyFolder ? 'No Excel files here yet' : 'Choose a workbook on the left'}</h2>
-      <p>
-        {emptyFolder
-          ? 'SheetPocket scans this folder and every subfolder. Supports .xlsx, .xlsm, .xlsb, and .xls.'
-          : 'Pick a workbook to review every sheet, then open a read-only preview.'}
-      </p>
+      <h2>{emptyFolder ? t('noExcelYet') : t('chooseWorkbook')}</h2>
+      <p>{emptyFolder ? t('emptyFolderLead') : t('pickWorkbookLead')}</p>
       {emptyFolder && (
         <div className="empty-actions">
           <button type="button" className="btn btn-primary" onClick={onChooseFolder}>
             <FolderOpen size={15} aria-hidden="true" />
-            Choose another folder
+            {t('chooseAnother')}
           </button>
           <button
             type="button"
@@ -172,7 +175,7 @@ function EmptyDetail({
             disabled={refreshing}
           >
             <RefreshCw size={14} className={refreshing ? 'spin' : undefined} aria-hidden="true" />
-            Check again
+            {t('checkAgain')}
           </button>
         </div>
       )}
@@ -191,6 +194,7 @@ export function WorkbookPane({
   onRefresh,
   refreshing
 }: WorkbookPaneProps): React.JSX.Element {
+  const { t, localize } = useI18n()
   if (!workbook) {
     return (
       <section className="detail-pane">
@@ -211,19 +215,19 @@ export function WorkbookPane({
   const sublineParts = [
     formatDirectory(workbook.directory),
     formatBytes(workbook.size),
-    `Modified ${formatModified(workbook.mtimeMs)}`
+    t('modified', { date: formatModified(workbook.mtimeMs) })
   ].filter(Boolean)
 
   if (ready && !showingOverview && activeSheet && view.mode === 'sheet') {
     return (
-      <section className="detail-pane" aria-label="Workbook contents">
+      <section className="detail-pane" aria-label={t('workbookContents')}>
         <div className="sheet-crumbbar">
           <div className="sheet-crumbs">
             <button
               type="button"
               className="sheet-crumb-workbook"
               onClick={() => onViewChange({ mode: 'overview' })}
-              title={`Back to the workbook overview — ${workbook.relativePath}`}
+              title={t('backToOverview', { path: workbook.relativePath })}
             >
               <LayoutGrid size={13} aria-hidden="true" />
               <span>{workbook.name}</span>
@@ -238,10 +242,10 @@ export function WorkbookPane({
             type="button"
             className="reveal-button"
             onClick={() => onRevealWorkbook(workbook.id)}
-            title="Show this workbook in File Explorer"
+            title={t('showInExplorer')}
           >
             <FolderSearch size={15} aria-hidden="true" />
-            Show in File Explorer
+            {t('showInExplorer')}
           </button>
         </div>
         <SheetView
@@ -259,7 +263,7 @@ export function WorkbookPane({
   }
 
   return (
-    <section className="detail-pane" aria-label="Workbook contents">
+    <section className="detail-pane" aria-label={t('workbookContents')}>
       <div className="workbook-head">
         <div className="workbook-ident">
           <div className="workbook-title-line">
@@ -273,10 +277,10 @@ export function WorkbookPane({
           type="button"
           className="reveal-button"
           onClick={() => onRevealWorkbook(workbook.id)}
-          title="Show this workbook in File Explorer"
+          title={t('showInExplorer')}
         >
           <FolderSearch size={15} aria-hidden="true" />
-          Show in File Explorer
+          {t('showInExplorer')}
         </button>
       </div>
 
@@ -285,8 +289,8 @@ export function WorkbookPane({
           <span className="detail-state-icon">
             <LoaderCircle size={24} className="spin" aria-hidden="true" />
           </span>
-          <strong>Reading sheets…</strong>
-          <p>Files stay on this computer. Parsing happens locally.</p>
+          <strong>{t('readingSheets')}</strong>
+          <p>{t('localParse')}</p>
         </div>
       )}
 
@@ -295,11 +299,11 @@ export function WorkbookPane({
           <span className="empty-icon empty-icon-large">
             <TriangleAlert size={26} aria-hidden="true" />
           </span>
-          <strong>{workbook.error?.message ?? 'This workbook could not be read'}</strong>
-          <p>Other workbooks are unaffected. Try opening and saving it in Excel, or use Show in File Explorer.</p>
+          <strong>{localize(workbook.error?.message) || t('workbookUnreadable')}</strong>
+          <p>{t('otherUnaffected')}</p>
           {workbook.error?.detail && (
             <details className="tech-details">
-              <summary>Technical details</summary>
+              <summary>{t('technicalDetails')}</summary>
               <pre>{workbook.error.detail}</pre>
             </details>
           )}

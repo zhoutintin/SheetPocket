@@ -50,6 +50,16 @@ const api: SheetPocketApi = {
   app: {
     info: () =>
       ipcRenderer.invoke(CHANNELS.appInfo) as Promise<ApiResult<import('@shared/types').AppInfo>>
+  },
+  settings: {
+    get: () =>
+      ipcRenderer.invoke(CHANNELS.settingsGet) as Promise<
+        ApiResult<import('@shared/prefs').AppPreferences>
+      >,
+    set: (patch) =>
+      ipcRenderer.invoke(CHANNELS.settingsSet, patch) as Promise<
+        ApiResult<import('@shared/prefs').AppPreferences>
+      >
   }
 }
 

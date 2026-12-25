@@ -168,7 +168,8 @@ export interface SearchResponse {
 export interface PersistedCacheEntry {
   fingerprint: string
   summary: WorkbookSummary
-  docs: NativeSearchDoc[]
+  docs?: NativeSearchDoc[]
+  docCount?: number
 }
 
 export interface WorkspaceCacheFile {
@@ -192,6 +193,12 @@ export interface NativeSearchDoc {
 export interface NativeParsedWorkbook {
   sheets: SheetSummary[]
   docs: NativeSearchDoc[]
+}
+
+export interface NativeCachedParse {
+  sheets: SheetSummary[]
+  docCount: number
+  docs?: NativeSearchDoc[]
 }
 
 export interface NativeSearchHit {
@@ -300,6 +307,8 @@ export interface AppInfo {
   userDataPath: string
 }
 
+export type { AppPreferences, Locale, Theme } from './prefs'
+
 export interface AppError {
   code: string
   message: string
@@ -334,6 +343,10 @@ export interface SheetPocketApi {
   }
   app: {
     info(): Promise<ApiResult<AppInfo>>
+  }
+  settings: {
+    get(): Promise<ApiResult<import('./prefs').AppPreferences>>
+    set(patch: Partial<import('./prefs').AppPreferences>): Promise<ApiResult<import('./prefs').AppPreferences>>
   }
 }
 

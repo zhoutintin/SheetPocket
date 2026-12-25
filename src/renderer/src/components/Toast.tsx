@@ -1,4 +1,5 @@
 import { CheckCircle2, CircleX, Info, X } from 'lucide-react'
+import { useI18n } from '../i18n'
 import type { ToastState } from '../types'
 
 export function Toast({
@@ -8,6 +9,7 @@ export function Toast({
   toast: ToastState
   onDismiss: () => void
 }): React.JSX.Element {
+  const { t } = useI18n()
   const icon =
     toast.tone === 'success' ? (
       <CheckCircle2 size={17} aria-hidden="true" />
@@ -23,7 +25,7 @@ export function Toast({
       <button
         type="button"
         className="toast-close"
-        aria-label="Dismiss notification"
+        aria-label={t('dismissNotification')}
         onClick={onDismiss}
       >
         <X size={15} aria-hidden="true" />
