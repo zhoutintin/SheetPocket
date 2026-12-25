@@ -4,7 +4,13 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { WorkbookPane } from '../../src/renderer/src/components/WorkbookPane'
 import { SheetView } from '../../src/renderer/src/components/SheetView'
-import type { SheetSummary, WorkbookSummary } from '../../src/shared/types'
+import type {
+  SheetCell,
+  SheetFilterRequest,
+  SheetSummary,
+  SheetWindowRequest,
+  WorkbookSummary
+} from '../../src/shared/types'
 
 afterEach(() => {
   cleanup()
@@ -97,8 +103,7 @@ describe('WorkbookPane overview', () => {
 
     await user.click(screen.getByRole('button', { name: 'Open sheet 隐藏明细' }))
     expect(onOpenSheet).toHaveBeenCalledWith(1)
-    await user.click(screen.getByRole('tab', { name: /内部数据/ }))
-    expect(onOpenSheet).toHaveBeenCalledWith(2)
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   })
 
   it('shows an unreadable-workbook explanation with expandable details', () => {
@@ -131,34 +136,58 @@ describe('WorkbookPane overview', () => {
 })
 
 describe('SheetView', () => {
-  it('loads one bounded window through the preload API and renders typed cells', async () => {
-    const requestWindow = vi.fn().mockResolvedValue({
+  const sheetCells: SheetCell[] = [
+    { row: 1, col: 1, address: 'A1', text: '产品', valueType: 'string', formula: null },
+    { row: 1, col: 2, address: 'B1', text: '金额', valueType: 'string', formula: null },
+    { row: 1, col: 3, address: 'C1', text: '备注', valueType: 'string', formula: null },
+    { row: 2, col: 1, address: 'A2', text: '苹果', valueType: 'string', formula: null },
+    { row: 2, col: 2, address: 'B2', text: '120', valueType: 'number', formula: null },
+    { row: 2, col: 3, address: 'C2', text: '华北直营', valueType: 'string', formula: null },
+    { row: 3, col: 1, address: 'A3', text: '香蕉', valueType: 'string', formula: null },
+    { row: 3, col: 2, address: 'B3', text: '80', valueType: 'number', formula: null },
+    { row: 3, col: 3, address: 'C3', text: '蓝鲸计划', valueType: 'string', formula: null },
+    { row: 4, col: 1, address: 'A4', text: '合计', valueType: 'string', formula: null },
+    {
+      row: 4,
+      col: 2,
+      address: 'B4',
+      text: '200',
+      valueType: 'number',
+      formula: '=SUM(B2:B3)'
+    },
+    { row: 4, col: 3, address: 'C4', text: '年度销售报表', valueType: 'string', formula: null }
+  ]
+
+  function installSheetApi(filterImpl?: (request: SheetFilterRequest) => Promise<unknown>): {
+    requestWindow: ReturnType<typeof vi.fn>
+    filter: ReturnType<typeof vi.fn>
+  } {
+    const requestWindow = vi.fn(async (request: SheetWindowRequest) => ({
       ok: true,
       data: {
-        startRow: 1,
-        startCol: 1,
+        startRow: request.startRow,
+        startCol: request.startCol,
         totalRows: 4,
         totalCols: 3,
-        cells: [
-          { row: 1, col: 1, address: 'A1', text: '产品', valueType: 'string', formula: null },
-          { row: 2, col: 2, address: 'B2', text: '120', valueType: 'number', formula: null },
-          {
-            row: 4,
-            col: 2,
-            address: 'B4',
-            text: '200',
-            valueType: 'number',
-            formula: '=SUM(B2:B3)'
-          },
-          { row: 3, col: 3, address: 'C3', text: '蓝鲸计划', valueType: 'string', formula: null }
-        ]
+        cells: sheetCells.filter(
+          (cell) =>
+            cell.row >= request.startRow &&
+            cell.row < request.startRow + request.rowCount &&
+            cell.col >= request.startCol &&
+            cell.col < request.startCol + request.colCount
+        )
       }
-    })
+    }))
+    const filter = vi.fn(filterImpl ?? (async () => ({ ok: true, data: null })))
     Object.defineProperty(window, 'sheetpocket', {
       configurable: true,
-      value: { sheet: { window: requestWindow } }
+      value: { sheet: { window: requestWindow, filter } }
     })
+    return { requestWindow, filter }
+  }
 
+  it('loads the field header and one bounded data window through the preload API', async () => {
+    const { requestWindow } = installSheetApi()
     render(
       <SheetView
         workbookId="wb_1"
@@ -171,11 +200,19 @@ describe('SheetView', () => {
       />
     )
 
-    await waitFor(() => expect(requestWindow).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(requestWindow).toHaveBeenCalledTimes(2))
     expect(requestWindow).toHaveBeenCalledWith({
       workbookId: 'wb_1',
       sheetIndex: 0,
       startRow: 1,
+      startCol: 1,
+      rowCount: 1,
+      colCount: 3
+    })
+    expect(requestWindow).toHaveBeenCalledWith({
+      workbookId: 'wb_1',
+      sheetIndex: 0,
+      startRow: 2,
       startCol: 1,
       rowCount: 200,
       colCount: 80
@@ -185,5 +222,64 @@ describe('SheetView', () => {
     expect(screen.getByText('ƒ')).toBeInTheDocument()
     expect(screen.getByText('4 rows × 3 columns')).toBeInTheDocument()
     expect(screen.getByRole('table', { name: '销售概览 cell preview' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '产品' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '备注' })).toBeInTheDocument()
+  })
+
+  it('filters the whole sheet by content, highlights matches and clears back to the grid', async () => {
+    const filter = vi.fn(async (request: SheetFilterRequest) => ({
+      ok: true,
+      data: {
+        query: request.query,
+        rows: [{ row: 3, cells: sheetCells.filter((cell) => cell.row === 3) }],
+        matchedRows: 1,
+        totalRows: 4,
+        columnCount: 3,
+        totalColumns: 3,
+        truncated: false,
+        tookMs: 2
+      }
+    }))
+    const { requestWindow } = installSheetApi(filter)
+    const user = userEvent.setup()
+    const { container } = render(
+      <SheetView
+        workbookId="wb_1"
+        workbookMtimeMs={1}
+        sheetIndex={0}
+        sheet={sheets[0]!}
+        seedRow={2}
+        seedCol={1}
+        jump={null}
+      />
+    )
+
+    expect(await screen.findByText('苹果')).toBeInTheDocument()
+    await user.type(
+      screen.getByRole('textbox', { name: 'Search cells in this sheet' }),
+      '蓝鲸'
+    )
+    await waitFor(() => expect(filter).toHaveBeenCalledTimes(1))
+    expect(filter).toHaveBeenCalledWith({
+      workbookId: 'wb_1',
+      sheetIndex: 0,
+      query: '蓝鲸',
+      maxRows: 500,
+      maxCols: 3
+    })
+    expect(
+      await screen.findByText('Showing 1 / 3 rows · 3 fields · Located C3')
+    ).toBeInTheDocument()
+    expect(container.querySelector('.hit-cell')?.textContent).toContain('蓝鲸计划')
+    expect(container.querySelector('mark.cell-mark')?.textContent).toBe('蓝鲸')
+    expect(screen.queryByText('苹果')).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '产品' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Search cells in this sheet' })).toHaveValue('')
+    )
+    expect(await screen.findByText('苹果')).toBeInTheDocument()
+    expect(requestWindow.mock.calls.length).toBeGreaterThanOrEqual(4)
   })
 })

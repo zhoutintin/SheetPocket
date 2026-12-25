@@ -19,16 +19,7 @@ parentPort.on('message', (message: WorkerCall) => {
         workbookId: string
         docs: NativeSearchDoc[]
       }
-      index.addWorkbook(
-        workbookId,
-        docs.map((doc) => ({
-          sheetIndex: doc.sheetIndex,
-          row: doc.row,
-          col: doc.col,
-          field: doc.field === 'formula' ? 'formula' : 'value',
-          text: doc.text
-        }))
-      )
+      index.addWorkbook(workbookId, docs)
       parentPort!.postMessage(replyOk(message.id, index.stats()))
       return
     }

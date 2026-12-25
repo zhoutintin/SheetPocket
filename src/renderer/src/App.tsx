@@ -52,6 +52,7 @@ export default function App(): React.JSX.Element {
   const [searchInput, setSearchInput] = useState('')
   const [searchState, setSearchState] = useState<SearchViewState>(EMPTY_SEARCH)
   const [searchNonce, setSearchNonce] = useState(0)
+  const [sheetFilter, setSheetFilter] = useState('')
   const [detection, setDetection] = useState<VcsDetection | null>(null)
   const [vcsDialog, setVcsDialog] = useState<VcsDialogState | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
@@ -59,6 +60,7 @@ export default function App(): React.JSX.Element {
   const [refreshing, setRefreshing] = useState(false)
 
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const sheetFilterRef = useRef<HTMLInputElement>(null)
   const lastRootRef = useRef<string | null>(null)
   const seedNonceRef = useRef(0)
   const toastTimerRef = useRef<number | null>(null)
@@ -150,6 +152,7 @@ export default function App(): React.JSX.Element {
     if (lastRootRef.current !== snapshot.root) {
       lastRootRef.current = snapshot.root
       setSearchInput('')
+      setSheetFilter('')
       setSearchState(EMPTY_SEARCH)
       setSelectedId(null)
       setView({ mode: 'overview' })
@@ -291,7 +294,23 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+      const key = event.key.toLowerCase()
+      if (key === 'p') {
+        // Only the workspace screen owns this shortcut (the top-bar search
+        // field is always mounted there). Prevent the browser's print default
+        // even when the tree filter is hidden by an active global search.
+        if (!searchInputRef.current) return
+        event.preventDefault()
+        if (document.querySelector('dialog[open]')) return
+        const input = sheetFilterRef.current
+        if (input && !input.disabled) {
+          input.focus()
+          input.select()
+        }
+        return
+      }
+      if (key !== 'k') return
       event.preventDefault()
       if (document.querySelector('dialog[open]')) return
       const input = searchInputRef.current
@@ -393,9 +412,25 @@ export default function App(): React.JSX.Element {
     setView({
       mode: 'sheet',
       sheetIndex,
-      seedRow: Math.max(1, sheet.firstRow || 1),
+      seedRow: Math.max(2, sheet.firstRow || 2),
       seedCol: Math.max(1, sheet.firstCol || 1),
       seedNonce: ++seedNonceRef.current,
+      jump: null
+    })
+  }
+
+  function handleOpenTreeSheet(workbookId: string, sheetIndex: number): void {
+    const workbook = snapshot?.workbooks.find((entry) => entry.id === workbookId)
+    const sheet = workbook?.state === 'ready' ? workbook.sheets[sheetIndex] : undefined
+    if (!workbook || !sheet) return
+    const nonce = ++seedNonceRef.current
+    setSelectedId(workbookId)
+    setView({
+      mode: 'sheet',
+      sheetIndex,
+      seedRow: Math.max(2, sheet.firstRow || 2),
+      seedCol: Math.max(1, sheet.firstCol || 1),
+      seedNonce: nonce,
       jump: null
     })
   }
@@ -411,7 +446,7 @@ export default function App(): React.JSX.Element {
     setView({
       mode: 'sheet',
       sheetIndex: hit.sheetIndex,
-      seedRow: Math.max(1, hit.row - 4),
+      seedRow: Math.max(2, hit.row - 4),
       seedCol: Math.max(1, hit.col - 6),
       seedNonce: nonce,
       jump: { row: hit.row, col: hit.col, nonce }
@@ -654,7 +689,9 @@ export default function App(): React.JSX.Element {
           <Sidebar
             snapshot={snapshot}
             selectedId={selectedId}
+            activeSheetIndex={view.mode === 'sheet' ? view.sheetIndex : null}
             onSelectWorkbook={handleSelectWorkbook}
+            onOpenSheet={handleOpenTreeSheet}
             onChoose={() => void handleChoose()}
             onRefresh={() => void handleRefresh()}
             refreshing={refreshing}
@@ -665,6 +702,9 @@ export default function App(): React.JSX.Element {
             onLoadMore={() => void handleLoadMore()}
             onRetrySearch={() => setSearchNonce((value) => value + 1)}
             onShowIssues={handleShowIssues}
+            filter={sheetFilter}
+            onFilterChange={setSheetFilter}
+            filterInputRef={sheetFilterRef}
           />
           <WorkbookPane
             workbook={selectedWorkbook}

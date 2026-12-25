@@ -30,7 +30,8 @@ const api: SheetPocketApi = {
       ipcRenderer.invoke(CHANNELS.workbookReveal, { workbookId }) as Promise<ApiResult<null>>
   },
   sheet: {
-    window: (request) => ipcRenderer.invoke(CHANNELS.sheetWindow, request)
+    window: (request) => ipcRenderer.invoke(CHANNELS.sheetWindow, request),
+    filter: (request) => ipcRenderer.invoke(CHANNELS.sheetFilter, request)
   },
   search: {
     query: (request) => ipcRenderer.invoke(CHANNELS.searchQuery, request)

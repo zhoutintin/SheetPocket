@@ -11,6 +11,8 @@ import type {
   SearchHit,
   SearchRequest,
   SearchResponse,
+  SheetFilterRequest,
+  SheetFilterResponse,
   SheetSummary,
   SheetWindow,
   SheetWindowRequest,
@@ -120,13 +122,10 @@ function normalizedSheets(sheets: SheetSummary[] | undefined): SheetSummary[] {
 
 function normalizedDocs(docs: NativeSearchDoc[] | undefined): NativeSearchDoc[] {
   if (!Array.isArray(docs)) return []
-  return docs.map((doc) => ({
-    sheetIndex: doc.sheetIndex,
-    row: doc.row,
-    col: doc.col,
-    field: doc.field === 'formula' ? 'formula' : 'value',
-    text: doc.text
-  }))
+  // Both the native parser and our cache writer already produce this exact
+  // shape. Rebuilding millions of tiny objects here only adds startup time
+  // and memory churn; the version/parser checks above guard the cache.
+  return docs
 }
 
 function friendlyParseIssue(error: unknown): UserIssue {
@@ -180,6 +179,7 @@ export class WorkspaceService {
   private refreshAgain = false
   private refreshPromise: Promise<void> | null = null
   private cacheWriteChain: Promise<void> = Promise.resolve()
+  private cacheDirty = false
   private disposed = false
   private parserPool: RpcWorkerPool
   private searchWorker: RpcWorker
@@ -460,6 +460,7 @@ export class WorkspaceService {
     this.entries = new Map()
     this.order = []
     this.skippedDirectories = 0
+    this.cacheDirty = false
 
     if (!options.quiet) {
       this.current = {
@@ -638,6 +639,8 @@ export class WorkspaceService {
     } catch (error) {
       if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
       const issue = friendlyParseIssue(error)
+      // Drop the unusable entry from the on-disk cache on the next write.
+      this.cacheDirty = true
       entry.summary = {
         ...entry.summary,
         state: 'error',
@@ -669,6 +672,7 @@ export class WorkspaceService {
         sheets: normalizedSheets(parsed.sheets),
         error: null
       }
+      this.cacheDirty = true
       this.scheduleEmit()
       try {
         await this.searchWorker.call(
@@ -734,6 +738,7 @@ export class WorkspaceService {
     if (!this.root || this.current.status !== 'ready') return
     this.syncDerived()
     if (this.current.index.state !== 'ready' && this.entries.size > 0) return
+    if (!this.cacheDirty) return
     const root = this.root
     const entries: NonNullable<WorkspaceCacheFile['entries']> = []
     for (const entry of this.entries.values()) {
@@ -752,6 +757,9 @@ export class WorkspaceService {
       savedAt: Date.now(),
       entries
     }
+    // A cache hit alone is not a change: avoid re-serializing hundreds of MB.
+    // A parse that lands while this write runs sets the flag and schedules again.
+    this.cacheDirty = false
     const writeJob = this.cacheWriteChain
       .then(() => this.options.cache.write(payload))
       .catch((error) => {
@@ -874,6 +882,97 @@ export class WorkspaceService {
       startCol: result.startCol,
       totalRows: result.totalRows,
       totalCols: result.totalCols
+    }
+  }
+
+  /**
+   * Filters the data rows of ONE sheet, for the in-sheet content search.
+   * Row 1 is treated as the field-name row, matching the original viewer.
+   * Only the first `maxCols` columns are scanned; callers display the same
+   * column window so the reported counts always match what is on screen.
+   */
+  async filterSheet(request: SheetFilterRequest): Promise<SheetFilterResponse> {
+    const started = performance.now()
+    if (!request || typeof request.workbookId !== 'string') {
+      throw new ServiceError('BAD_REQUEST', 'The sheet search request was invalid.')
+    }
+    const query = typeof request.query === 'string' ? request.query.trim() : ''
+    const entry = await this.findEntry(request.workbookId)
+    if (entry.summary.state === 'indexing') {
+      throw new ServiceError('SHEET_NOT_READY', 'This workbook is still being read. Please wait.')
+    }
+    if (entry.summary.state === 'error') {
+      throw new ServiceError(
+        'WORKBOOK_UNREADABLE',
+        entry.summary.error?.message ?? 'This workbook could not be read.',
+        entry.summary.error?.detail ?? null
+      )
+    }
+    const sheet = entry.summary.sheets[request.sheetIndex]
+    if (!sheet) {
+      throw new ServiceError('SHEET_NOT_FOUND', 'This sheet no longer exists. It may have been changed. Refresh and try again.')
+    }
+    if (query.length > MAX_QUERY_LENGTH) {
+      throw new ServiceError('QUERY_TOO_LONG', `Search terms cannot exceed ${MAX_QUERY_LENGTH} characters.`)
+    }
+
+    const totalRows = Math.max(0, sheet.rowCount)
+    const totalColumns = Math.max(0, sheet.colCount)
+    const maxRows = Math.min(1_000, Math.max(1, Math.floor(Number(request.maxRows) || 500)))
+    const maxCols = Math.min(200, Math.max(1, Math.floor(Number(request.maxCols) || 80)))
+    const columnCount = Math.min(totalColumns, maxCols)
+    if (!query || totalRows <= 1 || totalColumns === 0) {
+      return {
+        query,
+        rows: [],
+        matchedRows: 0,
+        totalRows,
+        columnCount,
+        totalColumns,
+        truncated: false,
+        tookMs: Math.round(performance.now() - started)
+      }
+    }
+
+    const generation = this.generation
+    const revision = this.currentRevision
+    let result: SheetFilterResponse
+    try {
+      result = await this.previewWorker.call<SheetFilterResponse>(
+        'filter',
+        {
+          path: entry.file.absolutePath,
+          cacheKey: `${entry.file.id}:${entry.file.fingerprint}`,
+          sheetIndex: request.sheetIndex,
+          query,
+          rowCount: totalRows,
+          colCount: totalColumns,
+          maxRows,
+          maxCols
+        },
+        120_000
+      )
+    } catch (error) {
+      if (!this.isCurrent(generation, revision)) {
+        throw new ServiceError('STALE_SNAPSHOT', 'The workspace just changed. Please try again.')
+      }
+      throw new ServiceError(
+        'SHEET_SEARCH_FAILED',
+        'This sheet could not be searched. The file may have been changed or deleted. Refresh and try again.',
+        errorText(error)
+      )
+    }
+    if (!this.isCurrent(generation, revision)) {
+      throw new ServiceError('STALE_SNAPSHOT', 'The workspace just changed. Please try again.')
+    }
+    return {
+      ...result,
+      query,
+      totalRows,
+      columnCount,
+      totalColumns,
+      rows: result.rows ?? [],
+      tookMs: Math.round(performance.now() - started)
     }
   }
 

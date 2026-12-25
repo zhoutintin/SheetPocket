@@ -14,6 +14,14 @@ const sheetWindowSchema = z.object({
   colCount: z.number().int().min(1).max(200)
 })
 
+const sheetFilterSchema = z.object({
+  workbookId: z.string().min(1).max(200),
+  sheetIndex: z.number().int().min(0).max(100_000),
+  query: z.string().min(1).max(512),
+  maxRows: z.number().int().min(1).max(1_000).optional(),
+  maxCols: z.number().int().min(1).max(200).optional()
+})
+
 const searchSchema = z.object({
   query: z.string().max(512),
   cursor: z.number().int().min(0).max(1_000_000).optional(),
@@ -68,6 +76,9 @@ export function registerIpc(controller: AppController): void {
   )
   ipcMain.handle(CHANNELS.sheetWindow, (_event, raw: unknown) =>
     settle(() => controller.workspace.getSheetWindow(sheetWindowSchema.parse(raw)))
+  )
+  ipcMain.handle(CHANNELS.sheetFilter, (_event, raw: unknown) =>
+    settle(() => controller.workspace.filterSheet(sheetFilterSchema.parse(raw)))
   )
   ipcMain.handle(CHANNELS.searchQuery, (_event, raw: unknown) =>
     settle(() => controller.workspace.search(searchSchema.parse(raw)))

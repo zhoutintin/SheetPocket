@@ -315,4 +315,142 @@ describe('WorkspaceService', () => {
     },
     40_000
   )
+
+  it(
+    'filters rows inside one sheet and treats the first row as field names',
+    async () => {
+      const { workspace, userData } = await copiedFixture()
+      const harness = createHarness(userData)
+      try {
+        await harness.service.openWorkspace(workspace)
+        const snapshot = await harness.waitFor(ready)
+        const xlsx = snapshot.workbooks.find((workbook) => workbook.name === '季度经营.xlsx')
+        expect(xlsx).toBeTruthy()
+        const sales = xlsx!.sheets.findIndex((sheet) => sheet.name === '销售概览')
+        expect(sales).toBe(0)
+
+        const found = await harness.service.filterSheet({
+          workbookId: xlsx!.id,
+          sheetIndex: sales,
+          query: '蓝鲸',
+          maxRows: 100,
+          maxCols: 80
+        })
+        expect(found.query).toBe('蓝鲸')
+        expect(found.totalRows).toBe(4)
+        expect(found.columnCount).toBe(3)
+        expect(found.totalColumns).toBe(3)
+        expect(found.matchedRows).toBe(1)
+        expect(found.rows).toHaveLength(1)
+        expect(found.rows[0]?.row).toBe(3)
+        expect(found.rows[0]?.cells.find((cell) => cell.col === 3)?.text).toBe('蓝鲸计划')
+        expect(found.truncated).toBe(false)
+
+        // Matching a field name keeps every data row, like the original viewer.
+        const all = await harness.service.filterSheet({
+          workbookId: xlsx!.id,
+          sheetIndex: sales,
+          query: '备注'
+        })
+        expect(all.matchedRows).toBe(3)
+        expect(all.rows.map((row) => row.row)).toEqual([2, 3, 4])
+
+        // The filter stays scoped to the selected workbook and sheet.
+        const hidden = xlsx!.sheets.findIndex((sheet) => sheet.name === '隐藏明细')
+        const hiddenMatches = await harness.service.filterSheet({
+          workbookId: xlsx!.id,
+          sheetIndex: hidden,
+          query: '蓝鲸'
+        })
+        expect(hiddenMatches.matchedRows).toBe(1)
+        expect(hiddenMatches.rows[0]?.row).toBe(4)
+
+        const none = await harness.service.filterSheet({
+          workbookId: xlsx!.id,
+          sheetIndex: sales,
+          query: '找不到的词'
+        })
+        expect(none.matchedRows).toBe(0)
+        expect(none.rows).toEqual([])
+
+        // maxRows truncates the returned rows but keeps the full match count.
+        const capped = await harness.service.filterSheet({
+          workbookId: xlsx!.id,
+          sheetIndex: sales,
+          query: '备注',
+          maxRows: 2
+        })
+        expect(capped.matchedRows).toBe(3)
+        expect(capped.rows).toHaveLength(2)
+        expect(capped.truncated).toBe(true)
+
+        const missing = await harness.service
+          .filterSheet({ workbookId: 'missing', sheetIndex: 0, query: '蓝鲸' })
+          .catch((error: Error) => error)
+        expect(String(missing)).toContain('no longer in the current folder')
+      } finally {
+        await harness.dispose()
+      }
+    },
+    45_000
+  )
+
+  it(
+    'finds rows beyond the first preview chunk and caps the returned rows',
+    async () => {
+      const { workspace, userData } = await copiedFixture()
+      const book = XLSX.utils.book_new()
+      const data: Array<[string, string]> = [['名称', '备注']]
+      for (let index = 1; index <= 1205; index += 1) {
+        data.push([`行${index}`, index === 1200 ? '跨块关键词' : `值${index}`])
+      }
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(data), '长表')
+      XLSX.writeFile(book, join(workspace, '长表.xlsx'))
+
+      const harness = createHarness(userData)
+      try {
+        await harness.service.openWorkspace(workspace)
+        const snapshot = await harness.waitFor(ready)
+        const wb = snapshot.workbooks.find((workbook) => workbook.name === '长表.xlsx')
+        expect(wb?.sheets[0]?.rowCount).toBe(1206)
+
+        const found = await harness.service.filterSheet({
+          workbookId: wb!.id,
+          sheetIndex: 0,
+          query: '跨块关键词'
+        })
+        expect(found.matchedRows).toBe(1)
+        expect(found.rows).toHaveLength(1)
+        expect(found.rows[0]?.row).toBe(1201)
+        expect(found.totalRows).toBe(1206)
+        expect(found.truncated).toBe(false)
+
+        const capped = await harness.service.filterSheet({
+          workbookId: wb!.id,
+          sheetIndex: 0,
+          query: '值',
+          maxRows: 500
+        })
+        expect(capped.matchedRows).toBe(1204)
+        expect(capped.rows).toHaveLength(500)
+        expect(capped.truncated).toBe(true)
+        expect(capped.rows[0]?.row).toBe(2)
+        expect(capped.rows.at(-1)?.row).toBe(501)
+
+        // A field-name match keeps every data row, including rows in later chunks.
+        const header = await harness.service.filterSheet({
+          workbookId: wb!.id,
+          sheetIndex: 0,
+          query: '名称',
+          maxRows: 500
+        })
+        expect(header.matchedRows).toBe(1205)
+        expect(header.rows).toHaveLength(500)
+        expect(header.truncated).toBe(true)
+      } finally {
+        await harness.dispose()
+      }
+    },
+    60_000
+  )
 })

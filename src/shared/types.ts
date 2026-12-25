@@ -105,6 +105,30 @@ export interface SheetWindowRequest {
   colCount: number
 }
 
+export interface SheetFilterRequest {
+  workbookId: string
+  sheetIndex: number
+  query: string
+  maxRows?: number
+  maxCols?: number
+}
+
+export interface SheetFilterRow {
+  row: number
+  cells: SheetCell[]
+}
+
+export interface SheetFilterResponse {
+  query: string
+  rows: SheetFilterRow[]
+  matchedRows: number
+  totalRows: number
+  columnCount: number
+  totalColumns: number
+  truncated: boolean
+  tookMs: number
+}
+
 export interface SearchSnippet {
   before: string
   matched: string
@@ -296,6 +320,7 @@ export interface SheetPocketApi {
   }
   sheet: {
     window(request: SheetWindowRequest): Promise<ApiResult<SheetWindow>>
+    filter(request: SheetFilterRequest): Promise<ApiResult<SheetFilterResponse>>
   }
   search: {
     query(request: SearchRequest): Promise<ApiResult<SearchResponse>>

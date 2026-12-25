@@ -83,7 +83,9 @@ test('Git update from the app refreshes the workspace and reports up-to-date', a
     await expect(page.locator('.toast')).toContainText('Updated to the latest version', { timeout: 30_000 })
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.locator('.file-row')).toHaveCount(2)
-    await expect(page.locator('.file-name')).toContainText(['更新后的新表.xlsx', '季度经营.xlsx'])
+    expect(await page.locator('.file-name').allTextContents()).toEqual(
+      expect.arrayContaining(['更新后的新表.xlsx', '季度经营.xlsx'])
+    )
     await waitForIndex(page)
     await page.screenshot({ path: join(repo.root, 'after-update.png') })
 

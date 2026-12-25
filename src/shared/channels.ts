@@ -5,6 +5,7 @@ export const CHANNELS = {
   workspaceState: 'workspace:state',
   workbookReveal: 'workbook:reveal',
   sheetWindow: 'sheet:window',
+  sheetFilter: 'sheet:filter',
   searchQuery: 'search:query',
   vcsDetect: 'vcs:detect',
   vcsUpdate: 'vcs:update',

@@ -214,6 +214,50 @@ export function WorkbookPane({
     `Modified ${formatModified(workbook.mtimeMs)}`
   ].filter(Boolean)
 
+  if (ready && !showingOverview && activeSheet && view.mode === 'sheet') {
+    return (
+      <section className="detail-pane" aria-label="Workbook contents">
+        <div className="sheet-crumbbar">
+          <div className="sheet-crumbs">
+            <button
+              type="button"
+              className="sheet-crumb-workbook"
+              onClick={() => onViewChange({ mode: 'overview' })}
+              title={`Back to the workbook overview — ${workbook.relativePath}`}
+            >
+              <LayoutGrid size={13} aria-hidden="true" />
+              <span>{workbook.name}</span>
+            </button>
+            <ChevronRight size={14} className="sheet-crumb-sep" aria-hidden="true" />
+            <span className="sheet-crumb-sheet" title={activeSheet.name}>
+              {activeSheet.name}
+            </span>
+            <SheetBadges sheet={activeSheet} />
+          </div>
+          <button
+            type="button"
+            className="reveal-button"
+            onClick={() => onRevealWorkbook(workbook.id)}
+            title="Show this workbook in File Explorer"
+          >
+            <FolderSearch size={15} aria-hidden="true" />
+            Show in File Explorer
+          </button>
+        </div>
+        <SheetView
+          key={`${workbook.id}:${activeSheet.index}:${view.seedNonce}:${workbook.mtimeMs}`}
+          workbookId={workbook.id}
+          workbookMtimeMs={workbook.mtimeMs}
+          sheetIndex={activeSheet.index}
+          sheet={activeSheet}
+          seedRow={view.seedRow}
+          seedCol={view.seedCol}
+          jump={view.jump}
+        />
+      </section>
+    )
+  }
+
   return (
     <section className="detail-pane" aria-label="Workbook contents">
       <div className="workbook-head">
@@ -235,51 +279,6 @@ export function WorkbookPane({
           Show in File Explorer
         </button>
       </div>
-
-      {ready && (
-        <div
-          className="detail-tabs"
-          role="tablist"
-          aria-label="Workbook views"
-          onWheel={(event) => {
-            if (event.deltaY !== 0) event.currentTarget.scrollLeft += event.deltaY
-          }}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={showingOverview}
-            className={`detail-tab ${showingOverview ? 'is-active' : ''}`}
-            onClick={() => onViewChange({ mode: 'overview' })}
-          >
-            <LayoutGrid size={14} aria-hidden="true" />
-            Overview
-          </button>
-          {workbook.sheets.map((sheet) => {
-            const active = !showingOverview && activeSheet?.index === sheet.index
-            const hidden = sheet.visibility !== 'visible'
-            return (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={active}
-                key={`${workbook.id}:tab:${sheet.index}`}
-                className={`detail-tab ${active ? 'is-active' : ''} ${
-                  hidden ? 'detail-tab-hidden' : ''
-                }`}
-                title={`${sheet.name}${hidden ? ` (${visibilityLabel(sheet.visibility)})` : ''}`}
-                onClick={() => onOpenSheet(sheet.index)}
-              >
-                {sheet.visibility !== 'visible' && <EyeOff size={12} aria-hidden="true" />}
-                {sheet.kind === 'chartsheet' && (
-                  <ChartColumn size={12} aria-hidden="true" />
-                )}
-                <span>{sheet.name}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
 
       {workbook.state === 'indexing' && (
         <div className="detail-state" role="status" aria-live="polite">
@@ -311,18 +310,6 @@ export function WorkbookPane({
         <Overview workbook={workbook} onOpenSheet={onOpenSheet} />
       )}
 
-      {ready && !showingOverview && activeSheet && view.mode === 'sheet' && (
-        <SheetView
-          key={`${workbook.id}:${activeSheet.index}:${view.seedNonce}:${workbook.mtimeMs}`}
-          workbookId={workbook.id}
-          workbookMtimeMs={workbook.mtimeMs}
-          sheetIndex={activeSheet.index}
-          sheet={activeSheet}
-          seedRow={view.seedRow}
-          seedCol={view.seedCol}
-          jump={view.jump}
-        />
-      )}
     </section>
   )
 }
