@@ -1,7 +1,7 @@
 {
   "name": "sheetpocket",
   "productName": "SheetPocket",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "极简的本地 Excel 工作区：递归浏览、子表概览、全文搜索与 Git/SVN 一键更新。",
   "main": "./out/main/index.js",
   "author": "SheetPocket",

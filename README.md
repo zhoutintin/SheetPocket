@@ -8,7 +8,7 @@ SheetPocket is a local Excel workspace for Windows. Open a folder to browse ever
 
 Windows 10 / 11 x64.
 
-[Download SheetPocket 1.0.0](https://github.com/zhoutintin/SheetPocket/releases/download/v1.0.0/SheetPocket-Setup-1.0.0.exe)
+[Download SheetPocket 1.1.0](https://github.com/zhoutintin/SheetPocket/releases/download/v1.1.0/SheetPocket-Setup-1.1.0.exe)
 
 [All releases](https://github.com/zhoutintin/SheetPocket/releases)
 
