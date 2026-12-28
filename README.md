@@ -10,7 +10,7 @@ Built with Grok Build.
 
 Windows 10 / 11 x64.
 
-[Download SheetPocket 1.2.0](https://github.com/zhoutintin/SheetPocket/releases/download/v1.2.0/SheetPocket-Setup-1.2.0.exe)
+[Download SheetPocket 1.3.0](https://github.com/zhoutintin/SheetPocket/releases/download/v1.3.0/SheetPocket-Setup-1.3.0.exe)
 
 [All releases](https://github.com/zhoutintin/SheetPocket/releases)
 
