@@ -86,6 +86,7 @@ export interface SheetCell {
   text: string
   valueType: CellValueType
   formula: string | null
+  comment?: string | null
 }
 
 export interface SheetWindow {

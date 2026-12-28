@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   LoaderCircle,
   LockKeyhole,
+  MessageSquare,
   Search,
   SearchX,
   TriangleAlert
@@ -761,9 +762,11 @@ export function SheetView({
                     const cell = headerCells.get(col)
                     const hasFieldName = Boolean(cell && cell.text.trim())
                     const label = hasFieldName ? cell!.text.trim() : columnLabel(col)
+                    const comment = cell?.comment?.trim() ?? ''
                     const address = cellAddress(1, col)
                     const classes = ['grid-col-head']
                     if (hasFieldName) classes.push('has-field-name')
+                    if (comment) classes.push('has-comment')
                     if (filterActive && matchAddresses.has(address)) classes.push('match-cell')
                     if (
                       (filterActive && activeMatch?.address === address) ||
@@ -771,17 +774,16 @@ export function SheetView({
                     ) {
                       classes.push('hit-cell')
                     }
+                    const baseTitle = hasFieldName
+                      ? `${cell!.text}\n(${t('columnNamed', { name: columnLabel(col) })})`
+                      : t('columnNamed', { name: columnLabel(col) })
                     return (
                       <th
                         scope="col"
                         className={classes.join(' ')}
                         key={col}
                         data-address={address}
-                        title={
-                          hasFieldName
-                            ? `${cell!.text}\n(${t('columnNamed', { name: columnLabel(col) })})`
-                            : t('columnNamed', { name: columnLabel(col) })
-                        }
+                        title={comment ? `${baseTitle}\n\n${comment}` : baseTitle}
                       >
                         <span className="grid-col-name">
                           {filterActive ? (
@@ -793,6 +795,11 @@ export function SheetView({
                         {hasFieldName && (
                           <span className="grid-col-letter" aria-hidden="true">
                             {columnLabel(col)}
+                          </span>
+                        )}
+                        {comment && (
+                          <span className="grid-col-comment" aria-hidden="true">
+                            <MessageSquare size={11} strokeWidth={2} />
                           </span>
                         )}
                       </th>
@@ -822,11 +829,13 @@ export function SheetView({
                       } else if (highlight === address) {
                         classes.push('hit-cell')
                       }
-                      const title = cell
+                      let title: string | undefined = cell
                         ? cell.formula
                           ? `${cell.formula}\n${t('displayedValue', { value: cell.text })}`
                           : cell.text
                         : undefined
+                      const comment = cell?.comment?.trim()
+                      if (comment) title = title ? `${title}\n\n${comment}` : comment
                       return (
                         <td
                           key={col}

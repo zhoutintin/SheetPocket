@@ -61,7 +61,7 @@ function DialogActions({ children }: { children: ReactNode }): React.JSX.Element
   return <div className="dialog-actions">{children}</div>
 }
 
-function detailBlock(detail?: string | null): React.JSX.Element | null {
+function DetailBlock({ detail }: { detail?: string | null }): React.JSX.Element | null {
   const { t } = useI18n()
   if (!detail || !detail.trim()) return null
   return (
@@ -330,7 +330,7 @@ export function VcsDialogs({
           )}
         </div>
       )}
-      {detailBlock(state.result.detail)}
+      <DetailBlock detail={state.result.detail} />
       <DialogActions>
         <button type="button" className="btn btn-primary" onClick={onClose} autoFocus>
           {t('gotIt')}
@@ -373,7 +373,7 @@ export function NoticeDialog({
           ))}
         </ul>
       )}
-      {detailBlock(notice.detail)}
+      <DetailBlock detail={notice.detail} />
       <DialogActions>
         <button type="button" className="btn btn-primary" onClick={onClose} autoFocus>
           {t('gotIt')}

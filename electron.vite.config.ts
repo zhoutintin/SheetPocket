@@ -7,7 +7,7 @@ const root = dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ['zod'] })],
+    plugins: [externalizeDepsPlugin({ exclude: ['zod', 'fflate'] })],
     resolve: {
       alias: {
         '@shared': resolve(root, 'src/shared')

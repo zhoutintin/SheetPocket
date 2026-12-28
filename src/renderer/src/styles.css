@@ -2075,6 +2075,21 @@ summary:focus-visible,
   white-space: nowrap;
 }
 
+.grid-col-head.has-comment {
+  padding-right: 22px;
+}
+
+.grid-col-comment {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--amber);
+  opacity: 0.88;
+  pointer-events: none;
+}
+
 .grid-col-letter {
   display: block;
   margin-top: 1px;

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { parentPort, workerData } from 'node:worker_threads'
 import { gunzipSync } from 'node:zlib'
@@ -14,6 +14,22 @@ if (!parentPort) {
 const native = createRequire(__filename)((workerData as { nativePath: string }).nativePath) as NativeAddon
 let index = new native.SearchIndex()
 
+function isIndexFresh(indexPath: string, shardPath: string): boolean {
+  try {
+    return statSync(indexPath).mtimeMs >= statSync(shardPath).mtimeMs
+  } catch {
+    return false
+  }
+}
+
+function removeIndexFile(indexPath: string): void {
+  try {
+    unlinkSync(indexPath)
+  } catch {
+    // The index may not exist yet.
+  }
+}
+
 parentPort.on('message', (message: WorkerCall) => {
   try {
     if (message.method === 'addWorkbook') {
@@ -23,7 +39,10 @@ parentPort.on('message', (message: WorkerCall) => {
         indexPath?: string
       }
       index.addWorkbook(workbookId, docs)
-      if (indexPath) index.saveWorkbook(workbookId, indexPath)
+      if (indexPath) {
+        removeIndexFile(indexPath)
+        index.saveWorkbook(workbookId, indexPath)
+      }
       parentPort!.postMessage(replyOk(message.id, index.stats()))
       return
     }
@@ -33,7 +52,10 @@ parentPort.on('message', (message: WorkerCall) => {
       }
       for (const workbook of workbooks) {
         index.addWorkbook(workbook.workbookId, workbook.docs)
-        if (workbook.indexPath) index.saveWorkbook(workbook.workbookId, workbook.indexPath)
+        if (workbook.indexPath) {
+          removeIndexFile(workbook.indexPath)
+          index.saveWorkbook(workbook.workbookId, workbook.indexPath)
+        }
       }
       parentPort!.postMessage(replyOk(message.id, index.stats()))
       return
@@ -43,7 +65,11 @@ parentPort.on('message', (message: WorkerCall) => {
         workbooks: Array<{ workbookId: string; shardPath: string; indexPath?: string }>
       }
       for (const workbook of workbooks) {
-        if (workbook.indexPath && existsSync(workbook.indexPath)) {
+        if (
+          workbook.indexPath &&
+          existsSync(workbook.indexPath) &&
+          isIndexFresh(workbook.indexPath, workbook.shardPath)
+        ) {
           try {
             index.loadWorkbook(workbook.workbookId, workbook.indexPath)
             continue
@@ -51,6 +77,7 @@ parentPort.on('message', (message: WorkerCall) => {
             // Fall through and rebuild from the docs shard.
           }
         }
+        if (workbook.indexPath) removeIndexFile(workbook.indexPath)
         const docs = JSON.parse(gunzipSync(readFileSync(workbook.shardPath)).toString('utf8')) as NativeSearchDoc[]
         index.addWorkbook(workbook.workbookId, Array.isArray(docs) ? docs : [])
         if (workbook.indexPath) index.saveWorkbook(workbook.workbookId, workbook.indexPath)

@@ -1,5 +1,5 @@
 import { watch, type FSWatcher } from 'node:fs'
-import { access } from 'node:fs/promises'
+import { access, rm } from 'node:fs/promises'
 import { cpus } from 'node:os'
 import { basename, resolve } from 'node:path'
 import type {
@@ -869,6 +869,10 @@ export class WorkspaceService {
       }
       this.cacheDirty = true
       this.scheduleEmit()
+      // A parsed workbook has fresh docs in its shard; any previously saved
+      // index for this workbook is stale and must be rebuilt from those docs.
+      await rm(this.options.cache.indexPath(entry.file.id), { force: true }).catch(() => undefined)
+      if (!this.isCurrent(generation, revision) || this.entries.get(entry.file.id) !== entry) return
       this.enqueueIndex(entry, generation, revision)
     }
 
@@ -1067,7 +1071,8 @@ export class WorkspaceService {
         address: cell.address,
         text: cell.text,
         valueType: cell.valueType,
-        formula: cell.formula ?? null
+        formula: cell.formula ?? null,
+        comment: cell.comment ?? null
       })),
       startRow: result.startRow,
       startCol: result.startCol,

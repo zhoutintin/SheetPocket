@@ -137,7 +137,15 @@ describe('WorkbookPane overview', () => {
 
 describe('SheetView', () => {
   const sheetCells: SheetCell[] = [
-    { row: 1, col: 1, address: 'A1', text: '产品', valueType: 'string', formula: null },
+    {
+      row: 1,
+      col: 1,
+      address: 'A1',
+      text: '产品',
+      valueType: 'string',
+      formula: null,
+      comment: '产品字段的说明'
+    },
     { row: 1, col: 2, address: 'B1', text: '金额', valueType: 'string', formula: null },
     { row: 1, col: 3, address: 'C1', text: '备注', valueType: 'string', formula: null },
     { row: 2, col: 1, address: 'A2', text: '苹果', valueType: 'string', formula: null },
@@ -145,7 +153,15 @@ describe('SheetView', () => {
     { row: 2, col: 3, address: 'C2', text: '华北直营', valueType: 'string', formula: null },
     { row: 3, col: 1, address: 'A3', text: '香蕉', valueType: 'string', formula: null },
     { row: 3, col: 2, address: 'B3', text: '80', valueType: 'number', formula: null },
-    { row: 3, col: 3, address: 'C3', text: '蓝鲸计划', valueType: 'string', formula: null },
+    {
+      row: 3,
+      col: 3,
+      address: 'C3',
+      text: '蓝鲸计划',
+      valueType: 'string',
+      formula: null,
+      comment: '热销商品说明'
+    },
     { row: 4, col: 1, address: 'A4', text: '合计', valueType: 'string', formula: null },
     {
       row: 4,
@@ -224,6 +240,12 @@ describe('SheetView', () => {
     expect(screen.getByRole('table', { name: '销售概览 cell preview' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '产品' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '备注' })).toBeInTheDocument()
+    const productHeader = screen.getByRole('columnheader', { name: '产品' })
+    expect(productHeader.getAttribute('title')).toContain('产品字段的说明')
+    expect(productHeader.querySelector('.grid-col-comment')).not.toBeNull()
+    expect(screen.getByText('蓝鲸计划').closest('td')?.getAttribute('title')).toContain(
+      '热销商品说明'
+    )
   })
 
   it('filters the whole sheet by content, highlights matches and clears back to the grid', async () => {

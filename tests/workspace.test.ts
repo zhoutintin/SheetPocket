@@ -453,4 +453,91 @@ describe('WorkspaceService', () => {
     },
     60_000
   )
+
+  it(
+    'returns header and cell comments with preview windows and in-sheet filter rows',
+    async () => {
+      const { workspace, userData } = await copiedFixture()
+      const book = XLSX.utils.book_new()
+      const sheet = XLSX.utils.aoa_to_sheet([
+        ['字段A', '字段B'],
+        ['v1', 'v2']
+      ])
+      sheet['A1']!.c = [{ a: '策划', t: '表头说明' }]
+      sheet['B2']!.c = [{ a: '策划', t: '数据说明' }]
+      XLSX.utils.book_append_sheet(book, sheet, '批注表')
+      XLSX.writeFile(book, join(workspace, '带批注.xlsx'))
+
+      const harness = createHarness(userData)
+      try {
+        await harness.service.openWorkspace(workspace)
+        const snapshot = await harness.waitFor(ready)
+        const wb = snapshot.workbooks.find((workbook) => workbook.name === '带批注.xlsx')
+        expect(wb).toBeTruthy()
+        const preview = await harness.service.getSheetWindow({
+          workbookId: wb!.id,
+          sheetIndex: 0,
+          startRow: 1,
+          startCol: 1,
+          rowCount: 10,
+          colCount: 10
+        })
+        expect(preview.cells.find((cell) => cell.row === 1 && cell.col === 1)?.comment).toBe(
+          '表头说明'
+        )
+        expect(preview.cells.find((cell) => cell.row === 2 && cell.col === 2)?.comment).toBe(
+          '数据说明'
+        )
+        expect(preview.cells.find((cell) => cell.row === 1 && cell.col === 2)?.comment).toBeNull()
+
+        const filtered = await harness.service.filterSheet({
+          workbookId: wb!.id,
+          sheetIndex: 0,
+          query: 'v1'
+        })
+        expect(filtered.rows[0]?.cells.find((cell) => cell.col === 2)?.comment).toBe('数据说明')
+      } finally {
+        await harness.dispose()
+      }
+    },
+    45_000
+  )
+
+  it(
+    'reindexes a changed workbook after refresh instead of using its stale index file',
+    async () => {
+      const { workspace, userData } = await copiedFixture()
+      const harness = createHarness(userData)
+      try {
+        await harness.service.openWorkspace(workspace)
+        await harness.waitFor(ready)
+        const before = await harness.service.search({ query: '蓝鲸', limit: 20 })
+        expect(before.total).toBe(9)
+
+        const replacement = XLSX.utils.book_new()
+        XLSX.utils.book_append_sheet(
+          replacement,
+          XLSX.utils.aoa_to_sheet([
+            ['产品', '备注'],
+            ['x', '刷新后的关键词']
+          ]),
+          '销售概览'
+        )
+        XLSX.writeFile(replacement, join(workspace, '季度经营.xlsx'))
+
+        await harness.service.refresh()
+        const snapshot = await harness.waitFor(ready)
+        const workbook = snapshot.workbooks.find((entry) => entry.name === '季度经营.xlsx')
+        expect(workbook?.sheets.map((sheet) => sheet.name)).toEqual(['销售概览'])
+
+        const fresh = await harness.service.search({ query: '刷新后的关键词', limit: 20 })
+        expect(fresh.total).toBe(1)
+        const old = await harness.service.search({ query: '蓝鲸', limit: 20 })
+        expect(old.hits.some((hit) => hit.workbookId === workbook!.id)).toBe(false)
+      } finally {
+        await harness.dispose()
+      }
+    },
+    60_000
+  )
 })
