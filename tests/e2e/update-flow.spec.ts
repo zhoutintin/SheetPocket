@@ -100,3 +100,44 @@ test('Git update from the app refreshes the workspace and reports up-to-date', a
     )
   }
 })
+
+test('Git update from a subdirectory pulls immediately without a scope confirmation', async () => {
+  const repo = await createRepo()
+  const nested = join(repo.work, 'reports')
+  await mkdir(nested)
+  await cp(join(repo.work, '季度经营.xlsx'), join(nested, '季度经营.xlsx'))
+  const running = await launchPocket(repo.userData)
+  try {
+    const { app, page, pageErrors } = running
+    await chooseFolder(app, page, nested)
+    await expect(page.locator('.file-row')).toHaveCount(1)
+    await waitForIndex(page)
+    await expect(page.locator('.update-button')).toHaveText(/Update Git/)
+
+    writeWorkbook(join(repo.seed, '子目录更新.xlsx'), '新内容', '子目录直接更新')
+    await git(repo.seed, ['add', '子目录更新.xlsx'])
+    await git(repo.seed, ['commit', '-m', 'add workbook from nested update'])
+    await git(repo.seed, ['push'])
+    await mkdir(join(repo.seed, 'reports'), { recursive: true })
+    writeWorkbook(join(repo.seed, 'reports', '子目录新表.xlsx'), '新内容', '子目录直接更新')
+    await git(repo.seed, ['add', 'reports/子目录新表.xlsx'])
+    await git(repo.seed, ['commit', '-m', 'add nested workbook'])
+    await git(repo.seed, ['push'])
+
+    await page.locator('.update-button').click()
+    await expect(page.getByRole('dialog')).toContainText('Updating Git repository')
+    await expect(page.getByRole('dialog')).not.toContainText('Confirm update scope')
+    await expect(page.locator('.toast')).toContainText('Updated to the latest version', { timeout: 30_000 })
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('.file-row')).toHaveCount(2)
+    expect(await page.locator('.file-name').allTextContents()).toEqual(
+      expect.arrayContaining(['子目录新表.xlsx', '季度经营.xlsx'])
+    )
+    expect(pageErrors).toEqual([])
+  } finally {
+    await running.app.close().catch(() => undefined)
+    await rm(repo.root, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }).catch(
+      () => undefined
+    )
+  }
+})

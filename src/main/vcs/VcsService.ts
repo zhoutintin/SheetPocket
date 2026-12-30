@@ -1,5 +1,5 @@
 import { access, stat } from 'node:fs/promises'
-import { constants as fsConstants, realpathSync } from 'node:fs'
+import { constants as fsConstants } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import type {
   VcsDetection,
@@ -25,7 +25,6 @@ export interface VcsServiceOptions {
 export interface VcsUpdateContext {
   kind: VcsKind
   root: string
-  confirmed?: boolean
   runId: string
   signal?: AbortSignal
   onProgress?: (event: VcsProgressEvent) => void
@@ -333,7 +332,6 @@ export class VcsService {
 
   private blockedTarget(
     kind: VcsKind,
-    root: string,
     repoRoot: string,
     reason: string,
     detail: string | null = null
@@ -345,22 +343,8 @@ export class VcsService {
       upstream: null,
       state: 'blocked',
       blockedReason: reason,
-      blockedDetail: detail,
-      needsScopeConfirmation: !this.samePath(repoRoot, root)
+      blockedDetail: detail
     }
-  }
-
-  private samePath(a: string, b: string): boolean {
-    const canonical = (value: string): string => {
-      try {
-        return realpathSync.native(value)
-      } catch {
-        return resolve(value)
-      }
-    }
-    const left = canonical(a)
-    const right = canonical(b)
-    return this.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
   }
 
   private gitRun(
@@ -426,7 +410,6 @@ export class VcsService {
           this.blockedTarget(
             'git',
             root,
-            root,
             'Git is not installed on this computer. Install Git, then try Update again.'
           )
         )
@@ -479,8 +462,7 @@ export class VcsService {
       upstream: refs.upstream,
       state,
       blockedReason,
-      blockedDetail,
-      needsScopeConfirmation: !this.samePath(repoRoot, root)
+      blockedDetail
     })
     return { targets, problems }
   }
@@ -496,7 +478,6 @@ export class VcsService {
         targets.push(
           this.blockedTarget(
             'svn',
-            root,
             root,
             'SVN is not installed on this computer. Install SVN, then try Update again.'
           )
@@ -555,8 +536,7 @@ export class VcsService {
       upstream: decodeXml(urlMatch[1].trim()),
       state: 'ready',
       blockedReason: null,
-      blockedDetail: null,
-      needsScopeConfirmation: !this.samePath(repoRoot, root)
+      blockedDetail: null
     })
     return { targets, problems }
   }
@@ -647,13 +627,6 @@ export class VcsService {
           code: 'blocked',
           message: target.blockedReason ?? 'The update conditions are not met.',
           detail: target.blockedDetail
-        })
-      }
-      if (target.needsScopeConfirmation && !context.confirmed) {
-        return this.withTarget(empty, target, {
-          code: 'needs-confirmation',
-          message: `The selected folder is inside the repository. Continuing will update the entire ${context.kind === 'git' ? 'Git repository' : 'SVN working copy'}.`,
-          detail: 'Confirm the update scope before continuing.'
         })
       }
       if (context.signal?.aborted) {

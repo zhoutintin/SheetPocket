@@ -149,7 +149,6 @@ interface VcsDialogsProps {
   state: VcsDialogState
   onClose: () => void
   onChooseTarget: (target: VcsTarget) => void
-  onConfirmScope: (kind: VcsKind) => void
   onCancelUpdate: () => void
 }
 
@@ -157,7 +156,6 @@ export function VcsDialogs({
   state,
   onClose,
   onChooseTarget,
-  onConfirmScope,
   onCancelUpdate
 }: VcsDialogsProps): React.JSX.Element {
   const { t, localize } = useI18n()
@@ -197,49 +195,6 @@ export function VcsDialogs({
         <DialogActions>
           <button type="button" className="btn" onClick={onClose} autoFocus>
             {t('cancel')}
-          </button>
-        </DialogActions>
-      </Modal>
-    )
-  }
-
-  if (state.type === 'confirm') {
-    const { result, kind } = state
-    return (
-      <Modal labelledBy="vcs-title" onClose={onClose}>
-        <DialogHeader
-          titleId="vcs-title"
-          title={t('confirmScope')}
-          onClose={onClose}
-          icon={<FolderTree size={19} aria-hidden="true" />}
-        />
-        <p className="dialog-lead">{localize(result.message)}</p>
-        <div className="dialog-path">
-          <FolderTree size={15} aria-hidden="true" />
-          <span title={result.repoRoot ?? ''}>{result.repoRoot}</span>
-        </div>
-        {result.branch && (
-          <div className="dialog-context">
-            <span>{result.branch}</span>
-            {result.upstream && (
-              <>
-                <span aria-hidden="true">→</span>
-                <span>{result.upstream}</span>
-              </>
-            )}
-          </div>
-        )}
-        <p className="dialog-note">{kind === 'git' ? t('gitFfNote') : t('svnConflictNote')}</p>
-        <DialogActions>
-          <button type="button" className="btn" onClick={onClose} autoFocus>
-            {t('cancel')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => onConfirmScope(kind)}
-          >
-            {kind === 'git' ? t('updateEntireRepo') : t('updateEntireCopy')}
           </button>
         </DialogActions>
       </Modal>

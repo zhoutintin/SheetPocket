@@ -551,10 +551,10 @@ export default function App(): React.JSX.Element {
       })
       return
     }
-    void startUpdate(target.kind, false)
+    void startUpdate(target.kind)
   }
 
-  async function startUpdate(kind: VcsKind, confirmed: boolean): Promise<void> {
+  async function startUpdate(kind: VcsKind): Promise<void> {
     setToast(null)
     setVcsDialog({
       type: 'running',
@@ -565,7 +565,7 @@ export default function App(): React.JSX.Element {
     })
     let result
     try {
-      const response = await api.vcs.update({ kind, confirmed })
+      const response = await api.vcs.update({ kind })
       if (!response.ok) {
         setVcsDialog(null)
         setNotice({
@@ -588,10 +588,6 @@ export default function App(): React.JSX.Element {
       return
     }
 
-    if (result.code === 'needs-confirmation') {
-      setVcsDialog({ type: 'confirm', kind, result })
-      return
-    }
     if (result.ok) {
       setVcsDialog(null)
       showToast(localize(result.message), result.code === 'ahead' ? 'info' : 'success', 5200)
@@ -758,7 +754,6 @@ export default function App(): React.JSX.Element {
           state={vcsDialog}
           onClose={() => setVcsDialog(null)}
           onChooseTarget={handleChooseTarget}
-          onConfirmScope={(kind) => void startUpdate(kind, true)}
           onCancelUpdate={() => void handleCancelUpdate()}
         />
       )}

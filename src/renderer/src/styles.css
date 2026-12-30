@@ -2364,24 +2364,6 @@ summary:focus-visible,
   word-break: break-word;
 }
 
-.dialog-context {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.dialog-note {
-  margin: 12px 0 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.65;
-}
-
 .dialog-details {
   margin-top: 14px;
 }
