@@ -148,7 +148,7 @@ export class AppController {
     }
   }
 
-  async updateVcs(kind: VcsKind, confirmed = false): Promise<VcsUpdateResult> {
+  async updateVcs(kind: VcsKind): Promise<VcsUpdateResult> {
     if (this.activeUpdate) return this.busyResult(kind)
     const root = this.workspace.rootPath
     if (!root) {
@@ -167,7 +167,6 @@ export class AppController {
       const result = await this.vcs.update({
         kind,
         root,
-        confirmed,
         runId,
         signal: abort.signal,
         onProgress: (event) => {

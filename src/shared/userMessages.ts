@@ -42,7 +42,6 @@ const EXACT_ZH: Record<string, string> = {
   'Choose a folder first.': '请先选择文件夹。',
   'The update was cancelled. The workspace was not changed.': '更新已取消，工作区未被改动。',
   'The update conditions are not met.': '当前不满足更新条件。',
-  'Confirm the update scope before continuing.': '继续前请确认更新范围。',
   'Connecting to the remote repository timed out. Check the network or proxy settings and try again.':
     '连接远程仓库超时。请检查网络或代理设置后重试。',
   'HEAD is detached, so there is no branch to update. Switch back to a branch in your Git client first.':
@@ -112,11 +111,6 @@ const PATTERNS: Array<{
     test: /^The SVN update finished, but (\d+) files? conflicted\. Resolve them in your SVN client\. SheetPocket left those conflicts unchanged\.$/,
     zh: (match) =>
       `SVN 更新已完成，但有 ${match[1]} 个文件冲突。请在 SVN 客户端解决。SheetPocket 未改动这些冲突。`
-  },
-  {
-    test: /^The selected folder is inside the repository\. Continuing will update the entire (Git repository|SVN working copy)\.$/,
-    zh: (match) =>
-      `所选文件夹位于仓库内部。继续操作将更新整个${match[1] === 'Git repository' ? ' Git 仓库' : ' SVN 工作副本'}。`
   },
   {
     test: /^(Git|SVN) is not installed on this computer\. Install it, then try Update again\.$/,

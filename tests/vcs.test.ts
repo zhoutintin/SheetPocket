@@ -264,22 +264,22 @@ describe('VcsService / Git', () => {
     expect(detached.code).toBe('blocked')
   })
 
-  it('requires confirmation before updating a repository from a subdirectory', async () => {
+  it('updates the whole repository when the selected folder is a subdirectory', async () => {
     const { work, seed, service } = await createGitFixture()
     const subfolder = join(work, 'nested')
     await mkdir(subfolder)
     await pushGitChange(seed, 'incoming.txt', 'incoming')
-    const request = {
-      kind: 'git' as const,
+    const result = await service.update({
+      kind: 'git',
       root: subfolder,
       runId: 'scope',
       ...listener()
-    }
-    const needsConfirmation = await service.update(request)
-    expect(needsConfirmation.code).toBe('needs-confirmation')
-    expect(needsConfirmation.repoRoot?.toLowerCase()).toBe(work.toLowerCase())
-    const confirmed = await service.update({ ...request, confirmed: true })
-    expect(confirmed.code).toBe('updated')
+    })
+    expect(result.ok).toBe(true)
+    expect(result.code).toBe('updated')
+    expect(result.repoRoot?.toLowerCase()).toBe(work.toLowerCase())
+    const { readFile } = await import('node:fs/promises')
+    expect(await readFile(join(work, 'incoming.txt'), 'utf8')).toBe('incoming')
   })
 
   it('honors an already-aborted signal without touching the working tree', async () => {
@@ -316,7 +316,7 @@ describe('VcsService / Git', () => {
 })
 
 describe.skipIf(!svnAvailable)('VcsService / SVN', () => {
-  it('updates a working copy, reports up-to-date, and detects scope', async () => {
+  it('updates a working copy, reports up-to-date, and updates from a subdirectory', async () => {
     const { url, seed, work, service } = await createSvnFixture()
     const detection = await service.detect(work)
     const target = detection.targets.find((candidate) => candidate.kind === 'svn')
@@ -349,15 +349,20 @@ describe.skipIf(!svnAvailable)('VcsService / SVN', () => {
 
     const subdirectory = join(work, 'nested')
     await mkdir(subdirectory)
-    const withScope = await service.update({
+    await writeFile(join(seed, 'nested-update.txt'), 'from nested folder\n')
+    await svn(['add', join(seed, 'nested-update.txt')])
+    await svn(['commit', '-m', 'nested update', seed])
+    const fromSubdirectory = await service.update({
       kind: 'svn',
       root: subdirectory,
       runId: 'svn-scope',
       ...listener()
     })
-    expect(withScope.code).toBe('needs-confirmation')
-    expect(withScope.repoRoot?.toLowerCase()).toBe(work.toLowerCase())
-    expect(withScope.upstream?.toLowerCase()).toBe(url.toLowerCase())
+    expect(fromSubdirectory.ok).toBe(true)
+    expect(fromSubdirectory.code).toBe('updated')
+    expect(fromSubdirectory.repoRoot?.toLowerCase()).toBe(work.toLowerCase())
+    expect(fromSubdirectory.upstream?.toLowerCase()).toBe(url.toLowerCase())
+    expect(await readFile(join(work, 'nested-update.txt'), 'utf8')).toContain('from nested folder')
   })
 
   it('leaves SVN conflicts in place and reports their files', async () => {

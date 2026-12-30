@@ -29,8 +29,7 @@ const searchSchema = z.object({
 })
 
 const vcsUpdateSchema = z.object({
-  kind: z.enum(['git', 'svn']),
-  confirmed: z.boolean().optional()
+  kind: z.enum(['git', 'svn'])
 })
 
 const revealSchema = z.object({ workbookId: z.string().min(1).max(200) })
@@ -94,7 +93,7 @@ export function registerIpc(controller: AppController): void {
   ipcMain.handle(CHANNELS.vcsUpdate, (_event, raw: unknown) =>
     settle(() => {
       const request = vcsUpdateSchema.parse(raw)
-      return controller.updateVcs(request.kind, request.confirmed ?? false)
+      return controller.updateVcs(request.kind)
     })
   )
   ipcMain.handle(CHANNELS.vcsCancel, () => settle(() => controller.cancelVcs()))

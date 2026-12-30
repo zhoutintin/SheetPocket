@@ -246,7 +246,6 @@ export interface VcsTarget {
   state: 'ready' | 'blocked'
   blockedReason: string | null
   blockedDetail: string | null
-  needsScopeConfirmation: boolean
 }
 
 export interface VcsProblem {
@@ -266,7 +265,6 @@ export type VcsUpdateCode =
   | 'updated'
   | 'up-to-date'
   | 'ahead'
-  | 'needs-confirmation'
   | 'blocked'
   | 'diverged'
   | 'conflict'
@@ -291,7 +289,6 @@ export interface VcsUpdateResult {
 
 export interface VcsUpdateRequest {
   kind: VcsKind
-  confirmed?: boolean
 }
 
 export interface VcsProgressEvent {

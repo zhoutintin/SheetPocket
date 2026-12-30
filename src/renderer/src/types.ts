@@ -52,7 +52,6 @@ export type PaneView =
 
 export type VcsDialogState =
   | { type: 'choice'; targets: VcsTarget[] }
-  | { type: 'confirm'; kind: VcsKind; result: VcsUpdateResult }
   | {
       type: 'running'
       kind: VcsKind
